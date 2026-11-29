@@ -37,7 +37,7 @@ export default function MenuEditDialog({
       className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/50 backdrop-blur-sm p-3"
       onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}
     >
-      <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-y-auto p-4 sm:p-5">
+      <div className="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] overflow-y-auto p-4 sm:p-5">
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
             Edit Menu — {categoryLabel || 'Category'}

@@ -37,6 +37,12 @@ export default function PaymentMethodDialog({
   tableNo = '',
   waiterName = '',
   orderType = '',
+  deliveryAmt = 0,
+  itemsDiscount = 0,
+  billDiscount = 0,
+  taxAmt = 0,
+  serviceAmt = 0,
+  subtotal = 0,
   initialMethod = 'cash',
   initialBankChannel = 'ubl',
   initialLast4 = '',
@@ -87,10 +93,18 @@ export default function PaymentMethodDialog({
     })
   }, [items])
 
-  const invoiceTotal = useMemo(
-    () => lines.reduce((s, l) => s + Number(l.amount || 0), 0) || due,
-    [lines, due],
-  )
+  const invoiceTotal = useMemo(() => {
+    const fromProp = Math.max(0, Number(subtotal) || 0)
+    if (fromProp > 0) return fromProp
+    const fromLines = lines.reduce((s, l) => s + Number(l.amount || 0), 0)
+    return fromLines > 0 ? fromLines : due
+  }, [lines, due, subtotal])
+
+  const delivery = Math.max(0, Math.round(Number(deliveryAmt) || 0))
+  const discItems = Math.max(0, Number(itemsDiscount) || 0)
+  const discBill = Math.max(0, Number(billDiscount) || 0)
+  const tax = Math.max(0, Number(taxAmt) || 0)
+  const service = Math.max(0, Number(serviceAmt) || 0)
 
   useEffect(() => {
     if (!open) return
@@ -202,6 +216,11 @@ export default function PaymentMethodDialog({
       setErr('Enter an amount first')
       return
     }
+    // Cannot tender less than remaining bill (full bill on first pay; remainder on splits)
+    if (remaining > 0 && take + 0.0001 < remaining) {
+      setErr(`Amount cannot be less than the bill remaining (PKR ${fmt(remaining)})`)
+      return
+    }
 
     if (m === 'bank' && !(extra.bankChannel || bankChannel)) {
       setErr('Select a bank')
@@ -303,7 +322,19 @@ export default function PaymentMethodDialog({
           </div>
           <div className="mt-3 space-y-1 border-t border-[#e0d7cb] pt-3 text-[14px] font-semibold text-[#5c4033]">
             <div className="flex justify-between"><span>Invoice Total:</span><span>{fmt(invoiceTotal)}</span></div>
-            <div className="flex justify-between"><span>Grand Total:</span><span>{fmt(due)}</span></div>
+            {(discItems + discBill) > 0 && (
+              <div className="flex justify-between text-rose-700"><span>Discount:</span><span>-{fmt(discItems + discBill)}</span></div>
+            )}
+            {service > 0 && (
+              <div className="flex justify-between"><span>Service:</span><span>{fmt(service)}</span></div>
+            )}
+            {delivery > 0 && (
+              <div className="flex justify-between text-[#1e4d8c]"><span>Delivery charges:</span><span>{fmt(delivery)}</span></div>
+            )}
+            {tax > 0 && (
+              <div className="flex justify-between"><span>Tax:</span><span>{fmt(tax)}</span></div>
+            )}
+            <div className="flex justify-between border-t border-[#e0d7cb] pt-1"><span>Grand Total:</span><span>{fmt(due)}</span></div>
             <div className="flex justify-between text-[#2f8f9d]"><span>Paid:</span><span>{fmt(paidTowardBill)}</span></div>
             <div className={`flex justify-between ${remaining > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
               <span>Remaining:</span><span>{fmt(remaining)}</span>
@@ -330,8 +361,11 @@ export default function PaymentMethodDialog({
           <div className="mb-2 flex items-end justify-between gap-3 text-[#6b4f3f]">
             <div>
               <div className="text-sm font-semibold sm:text-base">Total: {fmt(due)}</div>
+              {delivery > 0 && (
+                <div className="text-sm font-semibold text-[#1e4d8c]">Delivery charges: {fmt(delivery)}</div>
+              )}
               <div className="text-sm font-semibold sm:text-base">Remaining: {fmt(remaining)}</div>
-              <div className="text-xs text-[#8a7364]">Enter amount, then tap a method (split allowed)</div>
+              <div className="text-xs text-[#8a7364]">Amount must cover remaining (extra = tip)</div>
             </div>
             <div className="sm:hidden text-xs text-[#8a7364]">{headerBits}</div>
           </div>

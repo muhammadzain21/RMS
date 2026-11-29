@@ -55,8 +55,13 @@ export default function CartTable({
             {rows.map((row) => {
               if (row.kind === 'deal') {
                 const first = row.members[0]?.line
+                const dealLocked = row.members.some(({ line }) => line?.kotLocked)
+                const minDealQty = dealLocked
+                  ? Math.max(1, ...row.members.map(({ line }) => Number(line?.kotLockedDealQty || line?.mods?.dealQty || 1)))
+                  : 1
                 const dealName = first?.mods?.dealCategoryName || first?.custom?.category || 'Deal'
                 const dealQty = Math.max(1, Number(first?.mods?.dealQty || 1))
+                const canDecDeal = !dealLocked || dealQty > minDealQty
                 const dealCat = findCategoryById(categories, first?.mods?.dealCategoryId)
                   || findCategoryByName(categories, dealName)
                 const pkg = getCategoryPackagePrice(dealCat, first)
@@ -68,7 +73,12 @@ export default function CartTable({
                 return (
                   <div key={`deal-${row.dealId}`} className="grid grid-cols-12 items-start text-sm md:text-base min-w-0 bg-white/70 dark:bg-gray-900/40">
                     <div className="col-span-12 md:col-span-6 px-2 py-2 min-w-0">
-                      <div className="font-bold text-sm leading-tight text-gray-900 dark:text-gray-100">{dealName}</div>
+                      <div className="font-bold text-sm leading-tight text-gray-900 dark:text-gray-100">
+                        {dealQty > 1 ? `${dealName}: ${dealQty}` : dealName}
+                        {dealLocked ? (
+                          <span className="ml-2 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">KOT</span>
+                        ) : null}
+                      </div>
                       <div className="mt-1 space-y-0.5">
                         {subNames.map((name, i) => (
                           <div key={`${row.dealId}-sub-${i}`} className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
@@ -80,8 +90,9 @@ export default function CartTable({
                     <div className="col-span-6 md:col-span-2 px-2 py-2 flex items-center justify-between md:justify-center gap-1">
                       <button
                         type="button"
+                        disabled={!canDecDeal}
                         onClick={() => (typeof decDealQty === 'function' ? decDealQty(row.dealId) : decQty(row.firstIdx))}
-                        className="w-7 h-7 text-sm border-2 border-rose-300 text-rose-700 rounded dark:border-rose-700 dark:text-rose-300"
+                        className={`w-7 h-7 text-sm border-2 rounded dark:border-rose-700 dark:text-rose-300 ${canDecDeal ? 'border-rose-300 text-rose-700' : 'border-gray-200 text-gray-400 cursor-not-allowed opacity-50'}`}
                       >−</button>
                       <span className="w-8 text-center font-bold">{dealQty}</span>
                       <button
@@ -97,9 +108,10 @@ export default function CartTable({
                       <button
                         type="button"
                         aria-label="Remove deal"
-                        title="Remove deal"
+                        title={dealLocked ? 'Already sent to kitchen' : 'Remove deal'}
+                        disabled={dealLocked}
                         onClick={() => (typeof removeDeal === 'function' ? removeDeal(row.dealId) : removeItem(row.firstIdx))}
-                        className="inline-flex items-center justify-center w-7 h-7 text-sm rounded-full text-rose-600 border border-rose-300 hover:bg-rose-600 hover:text-white"
+                        className={`inline-flex items-center justify-center w-7 h-7 text-sm rounded-full border ${dealLocked ? 'text-gray-400 border-gray-200 cursor-not-allowed opacity-50' : 'text-rose-600 border-rose-300 hover:bg-rose-600 hover:text-white'}`}
                       >×</button>
                     </div>
                   </div>
@@ -108,6 +120,9 @@ export default function CartTable({
 
               const it = row.line
               const idx = row.idx
+              const locked = Boolean(it?.kotLocked)
+              const minQty = locked ? Math.max(1, Number(it.kotLockedQty || 1)) : 1
+              const canDec = !locked || Number(it.qty || 1) > minQty
               const m = menu.find(x => x.id === it.itemId)
               const baseName = m ? m.name : (it.custom?.name || it.name || `Item ${it.itemId || idx + 1}`)
               const size = (it?.mods?.size || it?.size || '').toString().toUpperCase()
@@ -138,7 +153,12 @@ export default function CartTable({
               return (
                 <div key={idx} className="grid grid-cols-12 md:grid-cols-12 items-center text-sm md:text-base min-w-0">
                   <div className="col-span-12 md:col-span-6 px-2 py-1.5 min-w-0">
-                    <div className="font-semibold text-sm whitespace-normal break-words leading-tight">{displayName}</div>
+                    <div className="font-semibold text-sm whitespace-normal break-words leading-tight">
+                      {displayName}
+                      {locked ? (
+                        <span className="ml-2 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">KOT</span>
+                      ) : null}
+                    </div>
                     {m?.category && (
                       <div className="text-[10px] text-indigo-600 dark:text-indigo-300 font-medium">
                         {m.category}{usesCategoryPrice ? ` · package ${pkgPrice}` : ''}{limitsHint}
@@ -154,11 +174,17 @@ export default function CartTable({
                     )}
                   </div>
                   <div className="col-span-6 md:col-span-2 px-2 py-1.5 flex items-center justify-between md:justify-center gap-1">
-                    <button type="button" onClick={() => decQty(idx)} className="px-1.5 py-0.5 text-sm border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-gray-100">-</button>
+                    <button
+                      type="button"
+                      disabled={!canDec}
+                      onClick={() => decQty(idx)}
+                      className={`px-1.5 py-0.5 text-sm border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-gray-100 ${!canDec ? 'opacity-40 cursor-not-allowed' : ''}`}
+                    >-</button>
                     <input
                       type="number"
                       value={it.qty}
-                      onChange={e => updateItem(idx, { qty: Math.max(1, Number(e.target.value) || 1) })}
+                      min={minQty}
+                      onChange={e => updateItem(idx, { qty: Math.max(minQty, Number(e.target.value) || minQty) })}
                       className="w-12 px-1 py-0.5 text-sm border rounded text-center bg-white dark:bg-gray-800 dark:text-white dark:border-gray-600"
                     />
                     <button type="button" onClick={() => incQty(idx)} className="px-1.5 py-0.5 text-sm border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-gray-100">+</button>
@@ -171,9 +197,10 @@ export default function CartTable({
                     <button
                       type="button"
                       aria-label="Remove item"
-                      title="Remove"
+                      title={locked ? 'Already sent to kitchen' : 'Remove'}
+                      disabled={locked}
                       onClick={() => removeItem(idx)}
-                      className="inline-flex items-center justify-center w-5 h-5 text-sm rounded text-gray-600 dark:text-gray-400 hover:text-white hover:bg-red-600 border border-transparent"
+                      className={`inline-flex items-center justify-center w-5 h-5 text-sm rounded border border-transparent ${locked ? 'text-gray-300 cursor-not-allowed' : 'text-gray-600 dark:text-gray-400 hover:text-white hover:bg-red-600'}`}
                     >×</button>
                   </div>
                 </div>

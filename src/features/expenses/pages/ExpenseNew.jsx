@@ -194,6 +194,9 @@ export default function ExpenseNew() {
       : (businessDate || format(new Date(), 'yyyy-MM-dd'))
   ).slice(0, 10)
   const canManage = ['Admin', 'Manager', 'SuperAdmin'].includes(user?.role)
+  const canAdd = canManage
+  const canApprove = canManage
+  const canMutatePending = canManage
 
   const [showForm, setShowForm] = useState(false)
   const [showView, setShowView] = useState(null)
@@ -329,8 +332,13 @@ export default function ExpenseNew() {
   }
 
   const startEdit = (exp) => {
+    if (!canMutatePending) return
+    if (exp?.status === 'approved') {
+      toast.error('Approved expenses cannot be edited. Unapprove first if a correction is needed.')
+      return
+    }
     const next = expenseToForm(exp, names, defaultDate)
-    // Date stays locked to the voucher's business date / current business date
+    // Date stays locked to the voucher's business date
     next.date = exp.date || defaultDate
     setForm(next)
     setEditingId(exp.id)
@@ -404,7 +412,12 @@ export default function ExpenseNew() {
     }
   }
 
-  const remove = async (id) => {
+  const remove = async (id, status) => {
+    if (!canMutatePending) return
+    if (status === 'approved') {
+      toast.error('Approved expenses cannot be deleted')
+      return
+    }
     const ok = await confirm({
       title: 'Delete expense',
       message: 'Delete this expense voucher? This cannot be undone.',
@@ -415,11 +428,14 @@ export default function ExpenseNew() {
     if (!ok) return
     try {
       const res = await fetch(`${API}/api/expenses/${id}`, { method: 'DELETE', headers: authHeaders })
-      if (!res.ok) throw new Error('Failed')
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || 'Failed')
+      }
       toast.success('Deleted')
       await reloadExpenses(page)
-    } catch {
-      toast.error('Failed to delete expense')
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete expense')
     }
   }
 
@@ -535,8 +551,8 @@ export default function ExpenseNew() {
       })
     const html = wrapReportDoc({
       settings: state?.settings || {},
-      title: 'Expenses',
-      reportLabel: 'Expense Report',
+      title: 'Expenses History',
+      reportLabel: 'Expense History Report',
       reportNo: `Rpt #: EX-${startDate || 'all'}-${endDate || 'all'}`,
       metaLeft: [['Generated', format(new Date(), 'yyyy-MM-dd h:mm a')], ['From', startDate || '...'], ['To', endDate || '...']],
       metaRight: [['Head', type || 'All'], ['Account', accountFilter || 'All'], ['Status', statusFilter || 'All']],
@@ -573,8 +589,8 @@ export default function ExpenseNew() {
     <div className="space-y-6 pb-10">
       <PageHero
         icon={Wallet}
-        title="Expenses"
-        subtitle="Multi-line vouchers · expense heads · approval workflow"
+        title="Expenses History"
+        subtitle="Browse, filter, and manage expense vouchers · approved entries are locked"
         actions={
           <div className="flex flex-wrap gap-2">
             {canManage && (
@@ -585,7 +601,7 @@ export default function ExpenseNew() {
             <button type="button" onClick={() => reloadExpenses(page)} className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white ring-1 ring-white/30 hover:bg-white/25">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
-            {canManage && (
+            {canAdd && (
               <button type="button" onClick={openDialog} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold uppercase tracking-wider text-blue-700 shadow-lg hover:bg-blue-50">
                 <Plus className="h-3.5 w-3.5" /> Add Expense
               </button>
@@ -695,15 +711,16 @@ export default function ExpenseNew() {
                   <td className="align-top">
                     <div className="flex flex-wrap items-center justify-end gap-1.5">
                       <ActionBtn label="View" onClick={() => setShowView(e)} className="border-slate-200 text-slate-700 hover:bg-slate-100" />
-                      {canManage && (
+                      {canApprove && e.status !== 'approved' && (
+                        <ActionBtn label="Approve" onClick={() => approve(e.id)} className="border-emerald-200 text-emerald-800 hover:bg-emerald-50" />
+                      )}
+                      {canMutatePending && e.status === 'approved' && (
+                        <ActionBtn label="Unapprove" onClick={() => unapprove(e.id)} className="border-amber-200 text-amber-800 hover:bg-amber-50" />
+                      )}
+                      {canMutatePending && e.status !== 'approved' && (
                         <>
                           <ActionBtn label="Edit" onClick={() => startEdit(e)} className="border-blue-200 text-blue-700 hover:bg-blue-50" />
-                          {e.status === 'approved' ? (
-                            <ActionBtn label="Unapprove" onClick={() => unapprove(e.id)} className="border-amber-200 text-amber-800 hover:bg-amber-50" />
-                          ) : (
-                            <ActionBtn label="Approve" onClick={() => approve(e.id)} className="border-emerald-200 text-emerald-800 hover:bg-emerald-50" />
-                          )}
-                          <ActionBtn label="Delete" onClick={() => remove(e.id)} className="border-rose-200 text-rose-700 hover:bg-rose-50" />
+                          <ActionBtn label="Delete" onClick={() => remove(e.id, e.status)} className="border-rose-200 text-rose-700 hover:bg-rose-50" />
                         </>
                       )}
                     </div>
@@ -936,7 +953,7 @@ export default function ExpenseNew() {
 
               <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3 border-t border-[var(--color-border)] bg-[var(--color-surface)] shrink-0">
                 <button type="button" onClick={() => setShowView(null)} className="ui-btn ui-btn-secondary">Close</button>
-                {canManage && (
+                {canMutatePending && showView?.status !== 'approved' && (
                   <button type="button" onClick={() => { setShowView(null); startEdit(showView) }} className="ui-btn ui-btn-secondary">Edit</button>
                 )}
                 <button type="button" onClick={printOne} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold uppercase tracking-wide text-white hover:bg-slate-800">

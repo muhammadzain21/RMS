@@ -360,11 +360,8 @@ export default function BackupSecurity() {
     }
   }
 
-  const [branchTargets, setBranchTargets] = useState([])
   const [globalTargets, setGlobalTargets] = useState([])
-  const [selectedBranchCols, setSelectedBranchCols] = useState(() => new Set())
   const [selectedGlobalCols, setSelectedGlobalCols] = useState(() => new Set())
-  const [branchTargetsLoading, setBranchTargetsLoading] = useState(false)
   const [globalTargetsLoading, setGlobalTargetsLoading] = useState(false)
   const [purgeBusy, setPurgeBusy] = useState(false)
   const [restoreSummary, setRestoreSummary] = useState(null)
@@ -377,28 +374,6 @@ export default function BackupSecurity() {
   const closeRestoreSummary = () => {
     setRestoreSummary(null)
     window.location.reload()
-  }
-
-  const loadBranchTargets = async () => {
-    if (!token || isAllBranches || !activeBranchId) {
-      setBranchTargets([])
-      setSelectedBranchCols(new Set())
-      return
-    }
-    setBranchTargetsLoading(true)
-    try {
-      const res = await fetch(`${API}/api/backup/branch-targets`, { headers, cache: 'no-store' })
-      const j = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(j.error || 'Failed to load branch collections')
-      const list = Array.isArray(j.targets) ? j.targets : []
-      setBranchTargets(list)
-      setSelectedBranchCols(new Set(list.filter(t => Number(t.count) > 0).map(t => t.key)))
-    } catch (e) {
-      setBranchTargets([])
-      toast.error(e.message || 'Could not load branch collections')
-    } finally {
-      setBranchTargetsLoading(false)
-    }
   }
 
   const loadGlobalTargets = async () => {
@@ -420,11 +395,6 @@ export default function BackupSecurity() {
   }
 
   useEffect(() => {
-    loadBranchTargets()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, activeBranchId, isAllBranches])
-
-  useEffect(() => {
     if (scope === 'global') loadGlobalTargets()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, token])
@@ -436,40 +406,6 @@ export default function BackupSecurity() {
       else next.add(key)
       return next
     })
-  }
-
-  const purgeThisBranch = async ({ all = false } = {}) => {
-    if (!requireBranch('Select a branch in the header to purge that branch’s data')) return
-    const keys = all ? branchTargets.map(t => t.key) : [...selectedBranchCols]
-    if (!keys.length) {
-      toast.error('Select at least one collection')
-      return
-    }
-    const label = branchLabel || 'this branch'
-    const confirmed = await confirm({
-      title: all ? `Purge all data for ${label}` : `Purge selected for ${label}`,
-      message: all
-        ? `Deletes ALL branch-scoped records for ${label}. Shared catalogs, warehouse, users, and other branches are kept.`
-        : `Delete ${keys.length} selected collection(s) for ${label} only?`,
-      confirmStyle: 'danger',
-    })
-    if (!confirmed) return
-    setPurgeBusy(true)
-    try {
-      const res = await fetch(`${API}/api/backup/purge-branch`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(all ? { all: true } : { collections: keys }),
-      })
-      const j = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(j.error || 'Purge failed')
-      toast.success(`Deleted ${j.totalDeleted || 0} record(s) for ${label}`)
-      await loadBranchTargets()
-    } catch (e) {
-      toast.error(e.message || 'Failed to purge branch data')
-    } finally {
-      setPurgeBusy(false)
-    }
   }
 
   const purgeGlobalSelected = async ({ all = false, includeUsers = false } = {}) => {
@@ -619,7 +555,7 @@ export default function BackupSecurity() {
         <>
           {isAllBranches ? (
             <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
-              Select a branch in the header to export, restore, or purge.
+              Select a branch in the header to export or restore.
             </div>
           ) : null}
 
@@ -645,40 +581,6 @@ export default function BackupSecurity() {
             </CardBody>
           </Card>
 
-          <Card>
-            <CardHeader
-              title={`Purge this branch${branchLabel ? ` — ${branchLabel}` : ''}`}
-              icon=""
-            />
-            <CardBody>
-              {isAllBranches ? (
-                <p className="text-sm text-amber-800 dark:text-amber-200">Select a branch in the header to purge its data.</p>
-              ) : (
-                <>
-                  <div className="flex flex-wrap gap-2 mb-3">
-                    <SecondaryButton onClick={loadBranchTargets}>{branchTargetsLoading ? 'Loading…' : 'Refresh counts'}</SecondaryButton>
-                    <SecondaryButton onClick={() => setSelectedBranchCols(new Set(branchTargets.map(t => t.key)))}>Select all</SecondaryButton>
-                    <SecondaryButton onClick={() => setSelectedBranchCols(new Set(branchTargets.filter(t => Number(t.count) > 0).map(t => t.key)))}>Select with data</SecondaryButton>
-                    <SecondaryButton onClick={() => setSelectedBranchCols(new Set())}>Clear</SecondaryButton>
-                  </div>
-                  <CollectionGrid
-                    targets={branchTargets}
-                    selected={selectedBranchCols}
-                    onToggle={toggleSet(setSelectedBranchCols)}
-                    loading={branchTargetsLoading}
-                  />
-                  <div className="flex flex-wrap gap-3 pt-2">
-                    <DangerButton disabled={purgeBusy} onClick={() => purgeThisBranch({ all: false })}>
-                      {purgeBusy ? 'Purging…' : `Purge selected (${selectedBranchCols.size})`}
-                    </DangerButton>
-                    <DangerButton disabled={purgeBusy} onClick={() => purgeThisBranch({ all: true })}>
-                      {purgeBusy ? 'Purging…' : 'Purge all for this branch'}
-                    </DangerButton>
-                  </div>
-                </>
-              )}
-            </CardBody>
-          </Card>
         </>
       )}
 

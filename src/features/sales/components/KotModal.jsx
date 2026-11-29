@@ -75,26 +75,26 @@ export default function KotModal({
           </button>
         </div>
 
-        {orderType === 'Dine-in' && (
-          <div className="space-y-5">
-            <div>
-              <div className="text-sm font-medium mb-1 text-gray-800 dark:text-gray-200">Waiter *</div>
-              {staffWaiters.length > 0 ? (
-                <select
-                  className="px-3 py-2.5 border rounded-lg w-full bg-white dark:bg-gray-800 text-gray-900 dark:text-white dark:border-gray-600"
-                  value={kotWaiterId || ''}
-                  onChange={(e) => setKotWaiterId(e.target.value)}
-                >
-                  <option value="">Select waiter</option>
-                  {staffWaiters.map((w) => (
-                    <option key={w.id} value={w.id}>{w.name}</option>
-                  ))}
-                </select>
-              ) : (
-                <div className="text-sm text-gray-500">No waiters configured</div>
-              )}
-            </div>
+        <div className="space-y-5">
+          <div>
+            <div className="text-sm font-medium mb-1 text-gray-800 dark:text-gray-200">Waiter *</div>
+            {staffWaiters.length > 0 ? (
+              <select
+                className="px-3 py-2.5 border rounded-lg w-full bg-white dark:bg-gray-800 text-gray-900 dark:text-white dark:border-gray-600"
+                value={kotWaiterId || ''}
+                onChange={(e) => setKotWaiterId(e.target.value)}
+              >
+                <option value="">Select waiter</option>
+                {staffWaiters.map((w) => (
+                  <option key={w.id} value={w.id}>{w.name}</option>
+                ))}
+              </select>
+            ) : (
+              <div className="text-sm text-gray-500">No waiters configured</div>
+            )}
+          </div>
 
+          {orderType === 'Dine-in' ? (
             <div>
               <div className="text-sm font-medium mb-2 text-gray-800 dark:text-gray-200">Select Table</div>
               {tableList.length > 0 ? (
@@ -151,8 +151,8 @@ export default function KotModal({
                 </div>
               ) : null}
             </div>
-          </div>
-        )}
+          ) : null}
+        </div>
 
         <label className="block text-sm text-gray-800 dark:text-gray-200">
           Remarks

@@ -12,6 +12,7 @@ import DatePicker from '@shared/components/DatePicker.jsx'
 import Pagination from '@shared/components/Pagination.jsx'
 import OrderViewDialog from '@features/sales/components/OrderViewDialog.jsx'
 import { recordDateTime } from '@shared/utils/dateUtils.js'
+import { createLineTotal, computeCategoryAwareSubtotal } from '@features/sales/utils/cartUtils.js'
 
 export default function SalesHistory() {
  const { state, dispatch, businessDate } = useData()
@@ -157,37 +158,40 @@ export default function SalesHistory() {
  if (waiterFilter) list = list.filter(s => String(s.waiterId || '') === String(waiterFilter))
  if (riderFilter) list = list.filter(s => String(s.riderId || '') === String(riderFilter))
  let mapped = list.map((s, idx) => {
- // Recompute subtotal from items to align with receipt 'Sale Total'
- const modsConfig = state.settings?.modifiers || {}
- const subtotal = (s.items || []).reduce((sum, it) => {
- const m = (state.menu || []).find(mm => mm.id === it.itemId)
- // Base price from menu or custom fallback
- const base = m ? Number(m.price || 0) : Number(it?.custom?.price || 0)
- // Addons from enabled modifiers on the line
- const enabled = it?.mods || {}
- const addons = Object.keys(enabled).reduce((a, key) => {
- if (!enabled[key]) return a
- const cfg = modsConfig[key]
- return a + Number(cfg?.price || 0)
- }, 0)
- const qty = Number(it.qty || 0)
- return sum + ((base + addons) * qty)
- }, 0)
- // Robust net amount (final) fallback
- const netAmount = (() => {
- const direct = Number(s.total)
- if (direct && !Number.isNaN(direct)) return direct
- const alt = Number(s.totalAmount || 0)
- if (alt && !Number.isNaN(alt)) return alt
- const itemsDiscount = Number(s.itemsDiscount || 0)
- const billDiscount = Number(s.billDiscount || s.discount || 0)
- const taxAmt = Number(s.taxAmt || 0)
- const serviceAmt = Number(s.serviceAmt || 0)
- const deliveryAmt = Math.max(0, Number(s.deliveryAmt || s.deliveryCharges || 0))
- return Math.max(0, subtotal - itemsDiscount - billDiscount + taxAmt + serviceAmt + deliveryAmt)
- })()
  const deliveryAmt = Math.max(0, Number(s.deliveryAmt || s.deliveryCharges || 0))
  const tipAmount = Math.max(0, Number(s.tipAmount || 0))
+ // Bill slip "Net total" (amount charged on the sale)
+ const billNet = (() => {
+  const direct = Number(s.total)
+  if (Number.isFinite(direct) && direct > 0) return direct
+  const alt = Number(s.totalAmount || 0)
+  if (Number.isFinite(alt) && alt > 0) return alt
+  // Fallback: rebuild like the bill when totals were not stored
+  const items = Array.isArray(s.items) ? s.items : []
+  const storedSub = Number(s.subtotal)
+  const lineTotalFn = createLineTotal(state.settings?.modifiers || {}, () => s.orderType || '')
+  const recomputedSub = computeCategoryAwareSubtotal(
+   items,
+   state.menu || [],
+   state.categories || [],
+   (m, it) => {
+    if (typeof it?.price === 'number' && Number.isFinite(it.price)) {
+     return Number(it.price) * Number(it.qty || 0)
+    }
+    return lineTotalFn(m, it)
+   },
+  )
+  const subtotal = (Number.isFinite(storedSub) && storedSub > 0) ? storedSub : recomputedSub
+  const itemsDiscount = Number(s.itemsDiscount || 0)
+  const billDiscount = Number(s.billDiscount || s.discount || 0)
+  const taxAmt = Number(s.taxAmt || 0)
+  const serviceAmt = Number(s.serviceAmt || 0)
+  return Math.max(0, subtotal - itemsDiscount - billDiscount + taxAmt + serviceAmt + deliveryAmt)
+ })()
+ // Sale Amount = total paid on bill (Net total + tip collected with the sale)
+ const saleTotal = Math.max(0, billNet + tipAmount)
+ // Net Amount = paid total minus delivery charges and tips
+ const netAmount = Math.max(0, saleTotal - deliveryAmt - tipAmount)
  // Check if this sale has a return recorded
  const hasReturn = (state.returns || []).some(r => r.saleId === s.id)
  return ({
@@ -200,9 +204,9 @@ export default function SalesHistory() {
  : (s.billNo ? `BILL-${s.billNo}` : `BILL-${String(state.sales.length - idx).padStart(5,'0')}`),
  soldBy: s.soldBy ?? '-',
  customer: customerText(s.customer),
- // Sale Total (receipt 'Sale Total'): recomputed subtotal from items
- saleTotal: Number(subtotal),
- // Net Amount (final after discount)
+ // Sale Amount = bill Net total + tip (what was paid)
+ saleTotal,
+ // Net Amount = sale amount − delivery − tips
  netAmount,
  deliveryAmt,
  tipAmount,
@@ -240,7 +244,7 @@ export default function SalesHistory() {
  mapped = mapped.filter(r => Object.values(r).some(v => String(v).toLowerCase().includes(t)))
  }
  return mapped
- }, [state.sales, state.menu, state.returns, fromDate, toDate, search, paymentFilter, orderTypeFilter, waiterFilter, riderFilter])
+ }, [state.sales, state.menu, state.categories, state.settings?.modifiers, state.returns, fromDate, toDate, search, paymentFilter, orderTypeFilter, waiterFilter, riderFilter, businessDate])
 
  // Summary stats from filtered rows
  const stats = useMemo(() => {
@@ -295,17 +299,6 @@ export default function SalesHistory() {
  const pages = Math.ceil(rows.length / limit) || 1
  const paginatedRows = rows.slice((page - 1) * limit, page * limit)
 
- // Helper function to calculate line total for reprinting
- const lineTotal = (menuItem, saleItem) => {
- if (!menuItem && saleItem.custom) {
- return Number(saleItem.custom.price || 0) * Number(saleItem.qty || 0)
- }
- if (!menuItem) return 0
- const basePrice = Number(menuItem.price || 0)
- const qty = Number(saleItem.qty || 0)
- return basePrice * qty
- }
-
  // Function to reprint a sale receipt
  const reprintSale = async (sale) => {
  try {
@@ -314,11 +307,14 @@ export default function SalesHistory() {
  ? tables.find(t => (t.name || t.label || t.code || String(t)) === sale.detail.tableNo)
  : null
  const floor = tableObj?.floor || ''
+ const orderType = sale.detail.orderType || 'Take-away'
+ // Match bill slip pricing (snapshotted line price / Foodpanda menu price)
+ const lineTotal = createLineTotal(state.settings?.modifiers || {}, () => orderType)
  // Reconstruct the sale data for printing
  const saleData = {
  state,
  items: sale.detail.items || [],
- orderType: sale.detail.orderType || 'Take-away',
+ orderType,
  waiterId: sale.detail.waiterId || '',
  tableNo: sale.detail.tableNo || '',
  floor,
@@ -369,7 +365,7 @@ export default function SalesHistory() {
  { label: 'Table', key: 'tableNo', hideBelow: 'lg' },
  { label: 'Waiter', key: 'waiterName', hideBelow: 'lg' },
  { label: 'Rider', key: 'riderName', hideBelow: 'lg' },
- { label: 'Sale Total', key: 'saleTotal', hideBelow: 'md', render: r => `PKR ${Number(r.saleTotal).toLocaleString()}` },
+ { label: 'Sale Amount', key: 'saleTotal', hideBelow: 'md', render: r => `PKR ${Number(r.saleTotal).toLocaleString()}` },
  { label: 'Delivery Charges', key: 'deliveryAmt', render: r => Number(r.deliveryAmt || 0) > 0 ? `PKR ${Number(r.deliveryAmt).toLocaleString()}` : '—' },
  { label: 'Waiter Tip', key: 'tipAmount', render: r => Number(r.tipAmount || 0) > 0 ? `PKR ${Number(r.tipAmount).toLocaleString()}` : '—' },
  { label: 'Net Amount', key: 'netAmount', render: r => `PKR ${Number(r.netAmount).toLocaleString()}` },
@@ -412,38 +408,65 @@ export default function SalesHistory() {
  ]
 
  const buildSalesHistoryReport = () => {
- const money = (n) => 'PKR ' + Math.round(Number(n || 0)).toLocaleString()
+ const money = (n) => Math.round(Number(n || 0)).toLocaleString()
+ const dash = (v) => {
+  const s = String(v ?? '').trim()
+  return s && s !== '-' ? s : '—'
+ }
+ const shortDate = (v) => {
+  const s = String(v || '').trim()
+  if (!s) return '—'
+  // "2026-11-29 10:29 PM" → "29-11 10:29p"
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{1,2}):(\d{2})\s*(AM|PM))?/i)
+  if (!m) return s
+  const day = `${m[3]}-${m[2]}`
+  if (!m[4]) return day
+  const ap = String(m[6] || '').toLowerCase().startsWith('p') ? 'p' : 'a'
+  return `${day} ${Number(m[4])}:${m[5]}${ap}`
+ }
+ const shortBill = (v) => {
+  const s = String(v || '').trim()
+  if (!s) return '—'
+  // "2026-11-29_3" → "29-11_3"
+  return s.replace(/^(\d{4})-(\d{2})-(\d{2})/, (_, y, mo, d) => `${d}-${mo}`)
+ }
  const body =
  reportSummary([
  { label: 'Total Sales', amount: String(stats.totalSales) },
- { label: 'Total Revenue', amount: money(stats.totalRevenue) },
- { label: 'Total Discount', amount: money(stats.totalDiscount) },
- { label: 'Cash Sales', amount: `${stats.cashCount} / ${money(stats.cashAmount)}` },
- { label: 'Bank / Card', amount: `${stats.cardCount} / ${money(stats.cardAmount)}` },
- { label: 'Personal', amount: `${stats.personalCount} / ${money(stats.personalAmount)}` },
- { label: 'Staff', amount: `${stats.staffCount} / ${money(stats.staffAmount)}` },
+ { label: 'Total Revenue', amount: 'PKR ' + money(stats.totalRevenue) },
+ { label: 'Total Discount', amount: 'PKR ' + money(stats.totalDiscount) },
+ { label: 'Cash Sales', amount: `${stats.cashCount} / PKR ${money(stats.cashAmount)}` },
+ { label: 'Bank / Card', amount: `${stats.cardCount} / PKR ${money(stats.cardAmount)}` },
+ { label: 'Personal', amount: `${stats.personalCount} / PKR ${money(stats.personalAmount)}` },
+ { label: 'Staff', amount: `${stats.staffCount} / PKR ${money(stats.staffAmount)}` },
  { label: 'Dine-in', amount: String(stats.dineInCount) },
  { label: 'Take-away', amount: String(stats.takeAwayCount) },
  { label: 'Delivery', amount: String(stats.deliveryCount) },
  ]) +
- reportSec(`Sales (${rows.length})`) +
+ reportSec(`Sales (${rows.length}) — amounts in PKR`) +
  reportTable({
- headers: ['Date', 'Bill#', 'Customer', 'Order Type', 'Table', 'Waiter', 'Rider', { t: 'Sale Total', align: 'r' }, { t: 'Delivery Charges', align: 'r' }, { t: 'Waiter Tip', align: 'r' }, { t: 'Net Amount', align: 'r' }, 'Payment', 'Status'],
+ headers: [
+  'Date', 'Bill#', 'Customer', 'Type', 'Tbl', 'Waiter', 'Rider',
+  { t: 'Sale', align: 'r' }, { t: 'Del', align: 'r' }, { t: 'Tip', align: 'r' }, { t: 'Net', align: 'r' },
+  'Pay', 'St',
+ ],
  numbered: true,
+ tableClass: 'compact',
+ colWidths: ['11%', '9%', '9%', '8%', '4%', '7%', '5%', '7%', '5%', '5%', '7%', '5%', '5%'],
  rows: rows.map(r => [
- r.dateTime || r.date,
- r.billNo,
- r.customer,
- r.orderType,
- r.tableNo,
- r.waiterName,
- r.riderName,
+ shortDate(r.dateTime || r.date),
+ shortBill(r.billNo),
+ dash(r.customer),
+ dash(r.orderType),
+ dash(r.tableNo),
+ dash(r.waiterName),
+ dash(r.riderName),
  { v: money(r.saleTotal), align: 'r' },
  { v: Number(r.deliveryAmt || 0) > 0 ? money(r.deliveryAmt) : '—', align: 'r' },
  { v: Number(r.tipAmount || 0) > 0 ? money(r.tipAmount) : '—', align: 'r' },
  { v: money(r.netAmount), align: 'r' },
- r.paymentMethod,
- r.status,
+ dash(r.paymentMethod),
+ dash(r.status),
  ]),
  emptyText: 'No sales found',
  })
@@ -459,9 +482,11 @@ export default function SalesHistory() {
  ],
  metaRight: [
  ['Records', String(rows.length)],
- ['Revenue', money(stats.totalRevenue)],
+ ['Revenue', 'PKR ' + money(stats.totalRevenue)],
  ],
  body,
+ landscape: true,
+ dense: true,
  })
  return { html, fileName }
  }
@@ -478,7 +503,7 @@ export default function SalesHistory() {
  }
 
  const exportCSV = () => {
- const headers = ['Date','Bill Number','Customer','Order Type','Table','Waiter','Rider','Sale Total (PKR)','Delivery Charges (PKR)','Waiter Tip (PKR)','Net Amount (PKR)','Payment Mode','Status','Delivery Date']
+ const headers = ['Date','Bill Number','Customer','Order Type','Table','Waiter','Rider','Sale Amount (PKR)','Delivery Charges (PKR)','Waiter Tip (PKR)','Net Amount (PKR)','Payment Mode','Status','Delivery Date']
  const lines = rows.map(r => [r.dateTime || r.date,r.billNo,r.customer,r.orderType,r.tableNo,r.waiterName,r.riderName,r.saleTotal,r.deliveryAmt || 0,r.tipAmount || 0,r.netAmount,r.paymentMethod,r.status,r.deliveryDate]
  .map(v => '"' + String(v ?? '').replaceAll('"','""') + '"').join(',')).join('\n')
  const csv = headers.join(',') + '\n' + lines
@@ -563,7 +588,7 @@ export default function SalesHistory() {
     <label className="mb-1 block text-xs font-semibold text-indigo-700 dark:text-indigo-300 sm:sr-only">Search</label>
     <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" className="w-full px-4 py-2.5 border-2 border-indigo-200 dark:border-indigo-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500" />
   </div>
- </div><div className="border-2 border-indigo-300 dark:border-indigo-800 rounded-xl overflow-x-auto shadow-sm"><table className="min-w-full text-sm"><thead className="bg-gradient-to-r from-gray-100 to-gray-50 dark:from-gray-800 dark:to-gray-900"><tr><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Date</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Bill Number</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Customer</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Order Type</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Table</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Waiter</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Rider</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Sale Total</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Delivery Charges</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Waiter Tip</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Net Amount</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Payment Mode</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Status</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Delivery Date</th><th className="text-center p-3 font-semibold text-gray-700 dark:text-gray-300">Actions</th></tr></thead><tbody>
+ </div><div className="border-2 border-indigo-300 dark:border-indigo-800 rounded-xl overflow-x-auto shadow-sm"><table className="min-w-full text-sm"><thead className="bg-gradient-to-r from-gray-100 to-gray-50 dark:from-gray-800 dark:to-gray-900"><tr><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Date</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Bill Number</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Customer</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Order Type</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Table</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Waiter</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Rider</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Sale Amount</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Delivery Charges</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Waiter Tip</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Net Amount</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Payment Mode</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Status</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Delivery Date</th><th className="text-center p-3 font-semibold text-gray-700 dark:text-gray-300">Actions</th></tr></thead><tbody>
  {paginatedRows.map(r => (
  <tr key={r.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"><td className="p-3 text-gray-700 dark:text-gray-300 whitespace-nowrap">{r.dateTime || r.date}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.billNo}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.customer}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.orderType}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.tableNo}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.waiterName}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.riderName}</td><td className="p-3 text-gray-700 dark:text-gray-300">PKR {Number(r.saleTotal).toLocaleString()}</td><td className="p-3 text-gray-700 dark:text-gray-300">{Number(r.deliveryAmt || 0) > 0 ? `PKR ${Number(r.deliveryAmt).toLocaleString()}` : '—'}</td><td className="p-3 text-gray-700 dark:text-gray-300">{Number(r.tipAmount || 0) > 0 ? `PKR ${Number(r.tipAmount).toLocaleString()}` : '—'}</td><td className="p-3 text-gray-700 dark:text-gray-300">PKR {Number(r.netAmount).toLocaleString()}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.paymentMethod}</td><td className="p-3"><span className={`px-2 py-1 rounded-full text-xs font-medium ${r.status === 'Returned' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'}`}>{r.status}</span></td><td className="p-3 text-gray-600 dark:text-gray-400">{r.deliveryDate}</td><td className="p-3 text-center"><div className="flex items-center justify-center gap-2"><button onClick={() => setViewSale(r)} className="px-2 py-1 text-xs rounded bg-indigo-500 text-white hover:bg-indigo-600" title="View Order Details">View</button><button onClick={() => reprintSale(r)} className="px-2 py-1 text-xs rounded bg-blue-500 text-white hover:bg-blue-600" title="Reprint Receipt">Print</button><button onClick={() => {
  if (closedDates.has(r.date)) return

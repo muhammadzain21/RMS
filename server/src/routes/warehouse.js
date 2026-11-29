@@ -435,15 +435,18 @@ router.delete('/purchases/:id', authRequired, requireRole('Admin', 'Manager'), a
 router.get('/transfers', authRequired, async (req, res, next) => {
   try {
     const q = {}
+    const inboxMode = String(req.query.inbox || '').trim()
     if (req.query.toBranchId) q.toBranchId = String(req.query.toBranchId)
-    else if (req.query.inbox === '1') {
+    else if (inboxMode === '1' || inboxMode === 'pending' || inboxMode === 'history') {
       const branchId = resolveBranchId(req, { required: true })
       assertBranchAccess(req, branchId)
       q.toBranchId = String(branchId)
-      q.status = 'sent'
+      // pending inbox = waiting to receive; history = already received at branch
+      q.status = inboxMode === 'history' ? 'received' : 'sent'
     }
     if (req.query.status) q.status = String(req.query.status)
-    const list = await WarehouseTransfer.find(q).sort({ createdAt: -1 }).limit(200).lean()
+    const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 200))
+    const list = await WarehouseTransfer.find(q).sort({ createdAt: -1 }).limit(limit).lean()
     res.json(list)
   } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message })
@@ -587,7 +590,8 @@ router.get('/demands/:id/transfer-preview', authRequired, requireRole('Admin', '
 })
 
 /**
- * One-click receive at branch: add lines into branch Ingredient inventory.
+ * Receive at branch after cashier verifies lines (optional body.items override).
+ * Adds verified quantities into branch Ingredient inventory and marks transfer received.
  */
 router.post('/transfers/:id/receive', authRequired, async (req, res, next) => {
   try {
@@ -600,9 +604,26 @@ router.post('/transfers/:id/receive', authRequired, async (req, res, next) => {
     }
     if (transfer.status === 'cancelled') return res.status(400).json({ error: 'Transfer cancelled' })
 
-    for (const line of transfer.items || []) {
-      const name = String(line.name || '').trim()
-      if (!name) continue
+    // Allow branch to verify/adjust lines before committing to inventory
+    const rawOverride = Array.isArray(req.body?.items) ? req.body.items : null
+    const verifiedLines = (rawOverride && rawOverride.length
+      ? rawOverride
+      : (transfer.items || [])
+    ).map((line) => ({
+      warehouseItemId: String(line.warehouseItemId || ''),
+      name: String(line.name || '').trim(),
+      qty: Math.max(0, Number(line.qty) || 0),
+      unit: String(line.unit || '').trim(),
+      unitCost: Number(line.unitCost) || 0,
+      transferPrice: Number(line.transferPrice) || Number(line.unitCost) || 0,
+    })).filter((line) => line.name && line.qty > 0)
+
+    if (!verifiedLines.length) {
+      return res.status(400).json({ error: 'Add at least one line with a positive quantity' })
+    }
+
+    for (const line of verifiedLines) {
+      const name = line.name
       const qty = Number(line.qty) || 0
       let ing = await Ingredient.findOne({ name, branchId: String(transfer.toBranchId) })
       if (!ing) {
@@ -619,12 +640,17 @@ router.post('/transfers/:id/receive', authRequired, async (req, res, next) => {
       if (line.transferPrice || line.unitCost) {
         ing.price = Number(line.transferPrice) || Number(line.unitCost) || ing.price
       }
+      if (line.unit) ing.unit = line.unit
       await ing.save()
     }
 
+    transfer.items = verifiedLines
+    if (req.body?.notes !== undefined) {
+      transfer.notes = String(req.body.notes || '').trim()
+    }
     transfer.status = 'received'
     transfer.receivedAt = new Date()
-    transfer.receivedBy = req.user?.id || ''
+    transfer.receivedBy = req.user?.id || req.user?.username || ''
     transfer.appliedToInventory = true
     await transfer.save()
 

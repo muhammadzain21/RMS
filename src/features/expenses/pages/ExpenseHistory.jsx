@@ -94,7 +94,7 @@ export default function ExpenseHistory() {
   return (
     <div className="space-y-4">
       <h1 className="page-title">Expenses (legacy view)</h1>
-      <p className="text-sm font-medium text-[var(--color-text-muted)]">For vouchers, approval, and head management, use the main <strong>Expenses</strong> page in the sidebar.</p>
+      <p className="text-sm font-medium text-[var(--color-text-muted)]">For vouchers, approval, and head management, use <strong>Expenses History</strong> (Finance) or <strong>Add Expense</strong> (Day).</p>
       <div className="flex flex-wrap items-center gap-4 p-4 rounded-xl card card-pad">
         <div className="flex gap-3 flex-shrink-0">
           <button type="button" onClick={openPrintPreview} className={btnPrint}>Print</button>

@@ -51,7 +51,8 @@ const salesSection = {
 const callCenterSection = {
  label: 'Call Center',
  items: [
-  { path: '/call-center', label: 'Call Center', icon: Headphones, order: 2.3 },
+  { path: '/call-center', label: 'Call Center', icon: Headphones, order: 2.3, end: true },
+  { path: '/call-center/history', label: 'Order History', icon: History, order: 2.35 },
  ]
 }
 
@@ -61,6 +62,7 @@ const daySection = {
  { path: '/sales/cash-opening', label: 'Day Opening', icon: Wallet, order: 9 },
  { path: '/sales/pay-in-out', label: 'Pay In/Out', icon: ArrowLeftRight, order: 10 },
  { path: '/sales/cash-count', label: 'Manager Cash Count', icon: Calculator, order: 10.5 },
+ { path: '/sales/add-expense', label: 'Add Expense', icon: Receipt, order: 10.7 },
  { path: '/sales/my-shift', label: 'My Day', icon: ClipboardList, order: 11 },
  { path: '/sales/day-close', label: 'Day Closing', icon: Moon, order: 12 },
  ]
@@ -71,7 +73,8 @@ const operationsSection = {
  items: [
  { path: '/inventory', label: 'Branch Inventory', icon: PackageOpen, order: 15, end: true },
  { path: '/inventory/physical-stock', label: 'Physical Stock', icon: ClipboardCheck, order: 15.3 },
- { path: '/inventory/transfers-in', label: 'Branch Transfers', icon: PackagePlus, order: 15.5 },
+ { path: '/inventory/transfers-in', label: 'Branch Transfers', icon: PackagePlus, order: 15.5, end: true },
+ { path: '/inventory/transfer-history', label: 'Branch Transfer History', icon: History, order: 15.6 },
  { path: '/supply/history', label: 'Branch Purchases', icon: Truck, order: 16 },
  { path: '/demands', label: 'Demands', icon: ClipboardList, order: 17 },
  { path: '/suppliers', label: 'Branch Suppliers', icon: Factory, order: 18 },
@@ -124,7 +127,7 @@ const reportsSection = {
 const financeSection = {
  label: 'Finance',
  items: [
- { path: '/expenses/new', label: 'Expenses', icon: Receipt, order: 31.5 },
+ { path: '/expenses/new', label: 'Expenses History', icon: Receipt, order: 31.5 },
  { path: '/profit-loss', label: 'P&L', icon: TrendingUp, order: 32 },
  ]
 }

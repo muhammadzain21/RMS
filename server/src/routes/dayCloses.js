@@ -191,6 +191,7 @@ router.post('/', requireRole('Admin','Manager'), async (req, res, next) => {
       cashSales: Number(body.cashSales||0),
       cardSales: Number(body.cardSales||0),
       onlineSales: Number(body.onlineSales || body.cardSales || 0),
+      foodpandaSales: Number(body.foodpandaSales || 0),
       complimentarySales: Number(body.complimentarySales||0),
       staffSales: Number(body.staffSales||0),
       partySales: 0,
@@ -200,10 +201,17 @@ router.post('/', requireRole('Admin','Manager'), async (req, res, next) => {
       leftAtCounter: Number(body.leftAtCounter||0),
       payIns: Number(body.payIns||0),
       payOuts: Number(body.payOuts||0),
+      expenses: Number(body.expenses || 0),
       expectedCash: Number(body.expectedCash||0),
       countedCash: Number(body.countedCash||0),
       variance: Number(body.variance||0),
       note: body.note || '',
+      waterMeterReading: body.waterMeterReading === '' || body.waterMeterReading == null
+        ? null
+        : Number(body.waterMeterReading),
+      electricityMeterReading: body.electricityMeterReading === '' || body.electricityMeterReading == null
+        ? null
+        : Number(body.electricityMeterReading),
       userId: req.user?.id || '',
       userName: req.user?.username || '',
     }))

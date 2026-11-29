@@ -18,8 +18,10 @@ const DATE_STRING_FIELDS = ['date', 'at', 'businessDate', 'day']
 const SEARCH_FIELDS = [
   'name', 'title', 'username', 'userName', 'email', 'phone', 'note', 'notes',
   'status', 'category', 'type', 'date', 'invoiceNo', 'billNo', 'orderNo',
-  'token', 'description', 'reason', 'customerName', 'staffName', 'supplierName',
-  'role', 'method', 'paymentMethod', 'number', 'code', 'label', 'tableName',
+  'token', 'tokenNo', 'description', 'reason', 'customerName', 'staffName', 'supplierName',
+  'role', 'method', 'paymentMethod', 'number', 'code', 'label', 'tableName', 'tableNo',
+  'waiterName', 'riderName', 'remarks', 'orderType', 'orderStatus',
+  'customer.name', 'customer.phone', 'customer.address',
 ]
 
 function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }

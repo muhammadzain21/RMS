@@ -36,6 +36,7 @@ import MySalary from '@features/my-work/pages/MySalary.jsx'
 import MyRider from '@features/my-work/pages/MyRider.jsx'
 import ExpenseNew from '@features/expenses/pages/ExpenseNew.jsx'
 import ExpenseHistory from '@features/expenses/pages/ExpenseHistory.jsx'
+import AddExpense from '@features/day/pages/AddExpense.jsx'
 import RiderList from '@features/riders/pages/RiderList.jsx'
 import RiderAssign from '@features/riders/pages/RiderAssign.jsx'
 import RiderDaily from '@features/riders/pages/RiderDaily.jsx'
@@ -67,7 +68,9 @@ import BranchesAdmin from '@features/warehouse/pages/BranchesAdmin.jsx'
 import CallCenterOrders from '@features/warehouse/pages/CallCenterOrders.jsx'
 import HqCompare from '@features/warehouse/pages/HqCompare.jsx'
 import CallCenterInbox from '@features/sales/pages/CallCenterInbox.jsx'
+import CallCenterOrderHistory from '@features/sales/pages/CallCenterOrderHistory.jsx'
 import TransferInbox from '@features/inventory/pages/TransferInbox.jsx'
+import TransferHistory from '@features/inventory/pages/TransferHistory.jsx'
 import SyncBootstrap from '@shared/components/SyncBootstrap.jsx'
 import WarehouseStock from '@features/warehouse/pages/WarehouseStock.jsx'
 import WarehouseSuppliers from '@features/warehouse/pages/WarehouseSuppliers.jsx'
@@ -135,6 +138,7 @@ function App() {
         <Route path="inventory/new" element={<ProtectedRoute roles={["Admin","Manager"]}><InventoryForm /></ProtectedRoute>} />
         <Route path="inventory/physical-stock" element={<ProtectedRoute roles={["Admin","Manager","Staff"]}><PhysicalStock /></ProtectedRoute>} />
         <Route path="inventory/transfers-in" element={<ProtectedRoute roles={["Admin","Manager","Staff"]}><TransferInbox /></ProtectedRoute>} />
+        <Route path="inventory/transfer-history" element={<ProtectedRoute roles={["Admin","Manager","Staff"]}><TransferHistory /></ProtectedRoute>} />
         <Route path="inventory/:id" element={<ProtectedRoute roles={["Admin","Manager"]}><InventoryForm /></ProtectedRoute>} />
         <Route path="warehouse" element={<Navigate to="/warehouse/stock" replace />} />
         <Route path="warehouse/stock" element={<ProtectedRoute roles={["Admin","Manager"]}><WarehouseStock /></ProtectedRoute>} />
@@ -153,6 +157,7 @@ function App() {
         <Route path="sales/new" element={<ProtectedRoute roles={["Admin","Manager","Staff"]}><SalesNew /></ProtectedRoute>} />
         <Route path="sales/cc-inbox" element={<ProtectedRoute roles={["Admin","Manager","Staff"]}><CallCenterInbox /></ProtectedRoute>} />
         <Route path="call-center" element={<ProtectedRoute roles={["Admin","Manager","Staff"]}><CallCenterOrders /></ProtectedRoute>} />
+        <Route path="call-center/history" element={<ProtectedRoute roles={["Admin","Manager","Staff"]}><CallCenterOrderHistory /></ProtectedRoute>} />
         <Route path="sales/return" element={<ProtectedRoute roles={["Admin","Manager","Staff"]}><ReturnNew /></ProtectedRoute>} />
         <Route path="sales/history" element={<ProtectedRoute roles={["Admin","Manager"]}><SalesHistory /></ProtectedRoute>} />
         <Route path="sales/deleted" element={<ProtectedRoute roles={["Admin"]}><DeletedSales /></ProtectedRoute>} />
@@ -171,6 +176,7 @@ function App() {
         <Route path="sales/day-close" element={<ProtectedRoute roles={["Admin","Manager"]}><DayClose /></ProtectedRoute>} />
         <Route path="data-manager" element={<ProtectedRoute roles={["Admin"]}><DataManager /></ProtectedRoute>} />
         <Route path="sales/pay-in-out" element={<ProtectedRoute roles={["Admin","Manager"]}><PayInOut /></ProtectedRoute>} />
+        <Route path="sales/add-expense" element={<ProtectedRoute roles={["Admin","Manager","Staff"]}><AddExpense /></ProtectedRoute>} />
         <Route path="sales/my-shift" element={<ProtectedRoute roles={["Admin","Manager","Staff"]}><MyShift /></ProtectedRoute>} />
 
         <Route path="supply/new" element={<ProtectedRoute roles={["Admin","Manager"]}><SupplyNew /></ProtectedRoute>} />

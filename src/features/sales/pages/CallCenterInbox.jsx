@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { format } from 'date-fns'
-import { Inbox, RefreshCw, ShoppingCart, Clock, CheckCircle2, List, Volume2, VolumeX, CheckCheck } from 'lucide-react'
+import { Inbox, RefreshCw, ShoppingCart, Volume2, VolumeX, CheckCheck } from 'lucide-react'
 import PageHero from '@shared/components/UiPageHero.jsx'
 import DataTable from '@shared/components/DataTable.jsx'
 import Pagination from '@shared/components/Pagination.jsx'
@@ -54,7 +54,7 @@ function orderTs(o) {
 const REMAINING_STATUSES = new Set(['pending', 'accepted'])
 
 /**
- * CC Inbox: All / Remaining / Complete — newest first, business-date defaults.
+ * CC Inbox: business-date From/To (like Sales History) + status dropdown filter.
  */
 export default function CallCenterInbox() {
   const { token } = useAuth()
@@ -65,7 +65,7 @@ export default function CallCenterInbox() {
   const [readTick, setReadTick] = useState(0)
   const [remaining, setRemaining] = useState([])
   const [complete, setComplete] = useState([])
-  const [tab, setTab] = useState('all') // all | remaining | complete
+  const [statusFilter, setStatusFilter] = useState('all') // all | remaining | complete
   const [busyId, setBusyId] = useState('')
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
@@ -132,36 +132,46 @@ export default function CallCenterInbox() {
 
   useEffect(() => { load() }, [load])
   useLiveRefresh(() => load({ quiet: true }), { intervalMs: 15000 })
-  useEffect(() => { setPage(1) }, [tab, from, to, search])
+  useEffect(() => { setPage(1) }, [statusFilter, from, to, search])
+
+  // Date-scoped counts (same From/To window as the table — like Sales History)
+  const inDateRange = useCallback((o) => {
+    const day = orderDay(o)
+    if (from && day && day < from) return false
+    if (to && day && day > to) return false
+    return true
+  }, [from, to])
+
+  const remainingInRange = useMemo(
+    () => remaining.filter(inDateRange),
+    [remaining, inDateRange],
+  )
+  const completeInRange = useMemo(
+    () => complete.filter(inDateRange),
+    [complete, inDateRange],
+  )
 
   const counts = useMemo(() => ({
-    remaining: remaining.length,
-    complete: complete.length,
-    all: remaining.length + complete.length,
-  }), [remaining, complete])
+    remaining: remainingInRange.length,
+    complete: completeInRange.length,
+    all: remainingInRange.length + completeInRange.length,
+  }), [remainingInRange, completeInRange])
 
   const sourceList = useMemo(() => {
-    if (tab === 'remaining') return remaining
-    if (tab === 'complete') return complete
+    if (statusFilter === 'remaining') return remainingInRange
+    if (statusFilter === 'complete') return completeInRange
     const byId = new Map()
-    for (const o of [...remaining, ...complete]) {
+    for (const o of [...remainingInRange, ...completeInRange]) {
       const id = String(o?._id || o?.id || '')
       if (id) byId.set(id, o)
       else byId.set(`tmp-${byId.size}`, o)
     }
     return [...byId.values()]
-  }, [tab, remaining, complete])
+  }, [statusFilter, remainingInRange, completeInRange])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    // Remaining always shows (no date filter) so stale online businessDate cannot hide new CC orders
     const rows = (sourceList || []).filter(o => {
-      const isRemaining = REMAINING_STATUSES.has(String(o.status || ''))
-      const day = orderDay(o)
-      if (!isRemaining) {
-        if (from && day && day < from) return false
-        if (to && day && day > to) return false
-      }
       if (!q) return true
       const hay = [
         o.customer?.name, o.customer?.phone, o.customer?.address,
@@ -173,7 +183,7 @@ export default function CallCenterInbox() {
     // Most recent at the top
     rows.sort((a, b) => orderTs(b) - orderTs(a))
     return rows
-  }, [sourceList, from, to, search, branches])
+  }, [sourceList, search, branches])
 
   const total = filtered.length
   const totalPages = Math.ceil(total / limit) || 1
@@ -334,31 +344,11 @@ export default function CallCenterInbox() {
     },
   ]
 
-  const tabBtn = (id, label, Icon, count, activeCls) => (
-    <button
-      type="button"
-      onClick={() => setTab(id)}
-      className={`inline-flex items-center justify-center gap-2 rounded-xl px-3 py-3 sm:px-4 sm:py-2.5 text-sm font-semibold transition ${
-        tab === id
-          ? `${activeCls} text-white shadow-sm`
-          : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-gray-800 dark:text-slate-200'
-      }`}
-    >
-      <Icon size={16} />
-      {label}
-      <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${
-        tab === id ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
-      }`}>
-        {count}
-      </span>
-    </button>
-  )
-
   return (
     <div className="space-y-4">
       <PageHero
         title="Call-center inbox"
-        subtitle="All branches — completed and remaining in one table (newest first)."
+        subtitle="Business-date orders — same From/To filter as Sales History."
         icon={Inbox}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -397,36 +387,37 @@ export default function CallCenterInbox() {
         }
       />
 
-      <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
-        {tabBtn('all', 'All', List, counts.all, 'bg-indigo-600')}
-        {tabBtn('remaining', 'Remaining', Clock, counts.remaining, 'bg-amber-500')}
-        {tabBtn('complete', 'Complete', CheckCircle2, counts.complete, 'bg-emerald-600')}
-      </div>
-
-      <div className="rounded-xl border border-gray-200 bg-white p-3 sm:p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-4">
-          <div className="grid grid-cols-2 gap-3 sm:contents">
-            <div className="min-w-0 sm:flex-shrink-0">
-              <DatePicker label="From" value={from} onChange={v => setFrom(v || '')} />
-            </div>
-            <div className="min-w-0 sm:flex-shrink-0">
-              <DatePicker label="To" value={to} onChange={v => setTo(v || '')} />
-            </div>
-          </div>
-          <div className="min-w-0 flex-1">
-            <label className="text-xs font-bold tracking-wide text-[var(--color-text-body)]">Search</label>
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Customer, phone, branch, item…"
-              className="mt-1 w-full rounded-lg border-2 border-indigo-200 bg-white px-3 py-2.5 text-gray-900 transition-all focus:ring-2 focus:ring-indigo-500 dark:border-indigo-700 dark:bg-gray-800 dark:text-gray-100"
-            />
-          </div>
-          <button type="button" onClick={load} className="ui-btn ui-btn-secondary w-full sm:w-auto whitespace-nowrap">Refresh</button>
+      <div className="filter-toolbar p-3 sm:p-4 rounded-xl bg-gradient-to-r from-indigo-100 to-purple-100 dark:from-indigo-950/40 dark:to-purple-950/40 border-2 border-indigo-300 dark:border-indigo-800">
+        <div className="filter-field min-w-0">
+          <DatePicker label="From" value={from} onChange={v => { setFrom(v || ''); setPage(1) }} className="w-full" />
+        </div>
+        <div className="filter-field min-w-0">
+          <DatePicker label="To" value={to} onChange={v => { setTo(v || ''); setPage(1) }} className="w-full" />
+        </div>
+        <div className="filter-select min-w-0">
+          <label className="mb-1 block text-xs font-semibold text-indigo-700 dark:text-indigo-300">Status</label>
+          <select
+            value={statusFilter}
+            onChange={e => { setStatusFilter(e.target.value); setPage(1) }}
+            className="w-full px-3 py-2.5 border-2 border-indigo-200 dark:border-indigo-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="all">All ({counts.all})</option>
+            <option value="remaining">Remaining ({counts.remaining})</option>
+            <option value="complete">Complete ({counts.complete})</option>
+          </select>
+        </div>
+        <div className="filter-search min-w-0 flex-1 basis-full sm:basis-auto">
+          <label className="mb-1 block text-xs font-semibold text-indigo-700 dark:text-indigo-300 sm:sr-only">Search</label>
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search…"
+            className="w-full px-4 py-2.5 border-2 border-indigo-200 dark:border-indigo-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500"
+          />
         </div>
       </div>
 
-      <div className="-mx-1 px-1">
+      <div className="border-2 border-indigo-300 dark:border-indigo-800 rounded-xl overflow-hidden shadow-sm">
         <DataTable
           columns={columns}
           data={rows}

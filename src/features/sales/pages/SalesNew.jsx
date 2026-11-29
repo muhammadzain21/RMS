@@ -210,10 +210,14 @@ export default function SalesNew() {
   const scaleDealQty = (dealId, nextQty) => {
     const id = String(dealId || '')
     if (!id) return
-    const qty = Math.max(1, Number(nextQty || 1))
     setItems(prev => {
       const group = prev.filter(it => String(it?.mods?.dealGroupId || '') === id)
       if (!group.length) return prev
+      const locked = group.some(it => it?.kotLocked)
+      const minDeal = locked
+        ? Math.max(1, ...group.map(it => Number(it?.kotLockedDealQty || it?.mods?.dealQty || 1)))
+        : 1
+      const qty = Math.max(minDeal, Number(nextQty) || 1)
       const curQty = Math.max(1, Number(group[0]?.mods?.dealQty || 1))
       if (curQty === qty) return prev
       return prev.map(it => {
@@ -235,10 +239,22 @@ export default function SalesNew() {
   const decDealQty = (dealId) => {
     const group = items.filter(it => String(it?.mods?.dealGroupId || '') === String(dealId || ''))
     const cur = Math.max(1, Number(group[0]?.mods?.dealQty || 1))
-    if (cur <= 1) return
+    const locked = group.some(it => it?.kotLocked)
+    const minDeal = locked
+      ? Math.max(1, ...group.map(it => Number(it?.kotLockedDealQty || it?.mods?.dealQty || 1)))
+      : 1
+    if (cur <= minDeal) {
+      if (locked) toast.error('Cannot reduce items already sent to kitchen (KOT)')
+      return
+    }
     scaleDealQty(dealId, cur - 1)
   }
   const removeDeal = (dealId) => {
+    const group = items.filter(it => String(it?.mods?.dealGroupId || '') === String(dealId || ''))
+    if (group.some(it => it?.kotLocked)) {
+      toast.error('Cannot remove items already sent to kitchen (KOT)')
+      return
+    }
     setItems(prev => prev.filter(it => String(it?.mods?.dealGroupId || '') !== String(dealId || '')))
   }
 
@@ -272,7 +288,15 @@ export default function SalesNew() {
         : [...prev, { itemId, qty: 1 }]
     })
   }
-  const updateItem = (idx, patch) => setItems(prev => prev.map((it,i)=> i===idx ? { ...it, ...patch } : it))
+  const updateItem = (idx, patch) => setItems(prev => prev.map((it, i) => {
+    if (i !== idx) return it
+    const next = { ...it, ...patch }
+    if (it?.kotLocked && patch && Object.prototype.hasOwnProperty.call(patch, 'qty')) {
+      const minQ = Math.max(1, Number(it.kotLockedQty || 1))
+      next.qty = Math.max(minQ, Number(patch.qty) || minQ)
+    }
+    return next
+  }))
   const incQty = (idx) => {
     const line = items[idx]
     if (!line) return
@@ -285,15 +309,38 @@ export default function SalesNew() {
       i === idx ? { ...it, qty: Number(it?.qty || 0) + 1 } : it
     )))
   }
-  const decQty = (idx) => setItems(prev => prev.map((it, i) => (
-    i === idx ? { ...it, qty: Math.max(1, Number(it?.qty || 1) - 1) } : it
-  )))
-  const removeItem = (idx) => setItems(prev => {
+  const decQty = (idx) => setItems(prev => {
     const line = prev[idx]
-    const dealId = line?.mods?.dealGroupId
-    if (dealId) return prev.filter(it => String(it?.mods?.dealGroupId || '') !== String(dealId))
-    return prev.filter((_, i) => i !== idx)
+    if (!line) return prev
+    const minQ = line?.kotLocked ? Math.max(1, Number(line.kotLockedQty || 1)) : 1
+    const nextQty = Math.max(minQ, Number(line.qty || 1) - 1)
+    if (line?.kotLocked && nextQty <= minQ && Number(line.qty || 1) <= minQ) {
+      toast.error('Cannot reduce items already sent to kitchen (KOT)')
+      return prev
+    }
+    return prev.map((it, i) => (i === idx ? { ...it, qty: nextQty } : it))
   })
+  const removeItem = (idx) => {
+    const line = items[idx]
+    if (line?.kotLocked) {
+      toast.error('Cannot remove items already sent to kitchen (KOT)')
+      return
+    }
+    const dealId = line?.mods?.dealGroupId
+    if (dealId) {
+      const group = items.filter(it => String(it?.mods?.dealGroupId || '') === String(dealId))
+      if (group.some(it => it?.kotLocked)) {
+        toast.error('Cannot remove items already sent to kitchen (KOT)')
+        return
+      }
+    }
+    setItems(prev => {
+      const row = prev[idx]
+      const dId = row?.mods?.dealGroupId
+      if (dId) return prev.filter(it => String(it?.mods?.dealGroupId || '') !== String(dId))
+      return prev.filter((_, i) => i !== idx)
+    })
+  }
 
   // Order type first — Foodpanda uses priceFoodpanda on menu items
   const [orderType, setOrderType] = useState('') // start with no selection; user must choose
@@ -544,7 +591,7 @@ export default function SalesNew() {
         createdAt: Date.now(),
         orderType,
         items: mappedItems,
-        waiterId: orderType==='Dine-in' ? kotWaiterId : '',
+        waiterId: String(kotWaiterId || '').trim(),
         tableNo: orderType==='Dine-in' ? kotTable : '',
         customer: orderType==='Delivery'
           ? resolveCustomerSnapshot({
@@ -683,19 +730,30 @@ export default function SalesNew() {
   const handleRecall = (ord) => {
     // Load recalled order into cart and close dialog
     try {
-      const its = Array.isArray(ord.items) ? ord.items.map(it => ({ 
-        itemId: it.itemId, 
-        qty: Number(it.qty)||1, 
-        mods: it.mods||{}, 
-        custom: it.custom,
-        name: it.name || it.custom?.name,
-        price: it.price
-      })) : []
+      // Items already on the recall were sent to kitchen — lock delete / qty-down
+      const its = Array.isArray(ord.items) ? ord.items.map(it => {
+        const qty = Math.max(1, Number(it.qty) || 1)
+        const mods = { ...(it.mods || {}) }
+        const dealLocked = mods.dealGroupId
+          ? { kotLockedDealQty: Math.max(1, Number(mods.dealQty || 1)) }
+          : {}
+        return {
+          itemId: it.itemId,
+          qty,
+          mods,
+          custom: it.custom,
+          name: it.name || it.custom?.name,
+          price: it.price,
+          kotLocked: true,
+          kotLockedQty: qty,
+          ...dealLocked,
+        }
+      }) : []
       setItems(its)
       if (ord.orderType) setOrderType(ord.orderType === 'Drive-thru' ? 'Foodpanda' : ord.orderType)
-      // If dine-in, prefill waiter/table from recall
-      if ((ord.orderType||'') === 'Dine-in') {
-        if (ord.waiterId) setKotWaiterId(ord.waiterId)
+      // Prefill waiter (any order type) + table for dine-in
+      if (ord.waiterId) setKotWaiterId(ord.waiterId)
+      if ((ord.orderType || '') === 'Dine-in') {
         if (ord.tableNo) setKotTable(ord.tableNo)
       }
       // If delivery, prefill customer fields so Pay flow prints them
@@ -1192,7 +1250,7 @@ export default function SalesNew() {
           custom: it.custom || null,
         }
       }),
-      waiterId: orderType==='Dine-in' ? kotWaiterId : '',
+      waiterId: String(kotWaiterId || '').trim(),
       tableNo: orderType==='Dine-in' ? kotTable : '',
       remarks: kotRemarks || '',
       paymentMethod: paymentMethod || 'cash',
@@ -1310,9 +1368,7 @@ export default function SalesNew() {
       const nextTable = orderType === 'Dine-in'
         ? String(kotTable || activeRecall.tableNo || '').trim()
         : ''
-      const nextWaiter = orderType === 'Dine-in'
-        ? String(kotWaiterId || activeRecall.waiterId || '').trim()
-        : ''
+      const nextWaiter = String(kotWaiterId || activeRecall.waiterId || '').trim()
       const nextCustomer = orderType === 'Delivery'
         ? {
           name: payName || activeRecall?.customer?.name || '',
@@ -1501,7 +1557,21 @@ export default function SalesNew() {
             if (pr.ok) {
               const updated = await pr.json()
               setActiveRecall(updated)
-              setItems(updated.items.map(it => ({ itemId: it.itemId, qty: Number(it.qty||1), mods: it.mods||{}, custom: it.custom||null })))
+              setItems((updated.items || []).map(it => {
+                const qty = Math.max(1, Number(it.qty) || 1)
+                const mods = { ...(it.mods || {}) }
+                return {
+                  itemId: it.itemId,
+                  qty,
+                  mods,
+                  custom: it.custom || null,
+                  kotLocked: true,
+                  kotLockedQty: qty,
+                  ...(mods.dealGroupId
+                    ? { kotLockedDealQty: Math.max(1, Number(mods.dealQty || 1)) }
+                    : {}),
+                }
+              }))
               await refreshRecalls()
             }
           } catch {}
@@ -1546,22 +1616,22 @@ export default function SalesNew() {
     }
     kotSubmittingRef.current = true
     setKotSubmitting(true)
-    // If this is a recalled Dine-in order, ensure waiter/table are prefilled from recall
-    if ((orderType === 'Dine-in') && activeRecall) {
+    // Prefill waiter/table from recall when available
+    if (activeRecall) {
       if (!kotWaiterId && activeRecall.waiterId) setKotWaiterId(activeRecall.waiterId)
-      if (!kotTable && activeRecall.tableNo) setKotTable(activeRecall.tableNo)
+      if (orderType === 'Dine-in' && !kotTable && activeRecall.tableNo) setKotTable(activeRecall.tableNo)
+    }
+    // Waiter selectable / required on all order types when sending KOT
+    if (kotMode === 'kot') {
+      const selectedWaiter = String(kotWaiterId || activeRecall?.waiterId || '').trim()
+      if (!selectedWaiter) {
+        toast.error('Please select a waiter')
+        kotSubmittingRef.current = false
+        setKotSubmitting(false)
+        return
+      }
     }
     if (orderType === 'Dine-in') {
-      // Waiter is compulsory when sending KOT (not for change-table only)
-      if (kotMode === 'kot') {
-        const selectedWaiter = String(kotWaiterId || activeRecall?.waiterId || '').trim()
-        if (!selectedWaiter) {
-          toast.error('Please select a waiter')
-          kotSubmittingRef.current = false
-          setKotSubmitting(false)
-          return
-        }
-      }
       const selectedTable = String(kotTable || '').trim()
       if (!selectedTable) { toast.error('Please select a table'); kotSubmittingRef.current = false; setKotSubmitting(false); return }
       // Block creating a new recall on an occupied table (allow if updating same recalled order)
@@ -1638,6 +1708,8 @@ export default function SalesNew() {
             deliveryAmt: Number(deliveryAmt||0),
             totalAmount: totalAmountLocal,
             remarks: kotRemarks || activeRecall.remarks || '',
+            waiterId: String(kotWaiterId || activeRecall.waiterId || '').trim(),
+            ...(orderType === 'Dine-in' ? { tableNo: String(kotTable || activeRecall.tableNo || '').trim() } : {}),
           }
           if (activeRecall?.id) {
             const res = await fetch(`${API}/api/recalls/${activeRecall.id}`, { method: 'PATCH', headers: { ...authHeaders, 'X-Idempotency-Key': idemKey }, body: JSON.stringify(patchBody) })
@@ -1646,6 +1718,15 @@ export default function SalesNew() {
                 const updated = await res.json()
                 if (updated && updated.id) setActiveRecall(updated)
               } catch {}
+              // Newly KOTed lines are now locked like the original recall lines
+              setItems(prev => prev.map(it => ({
+                ...it,
+                kotLocked: true,
+                kotLockedQty: Math.max(1, Number(it.qty) || 1),
+                ...(it?.mods?.dealGroupId
+                  ? { kotLockedDealQty: Math.max(1, Number(it.mods?.dealQty || 1)) }
+                  : {}),
+              })))
               await refreshRecalls()
             }
           }
@@ -1771,7 +1852,7 @@ export default function SalesNew() {
           date: String(businessDate||'').slice(0,10),
           orderType,
           items: items.map(mapCartItemForPersist),
-          waiterId: orderType==='Dine-in' ? kotWaiterId : '',
+          waiterId: String(kotWaiterId || '').trim(),
           tableNo: orderType==='Dine-in' ? kotTable : '',
           customer: orderType==='Delivery' ? resolveCustomerSnapshot({ name: payName, phone: payPhone, address: payAddress }, state.customers || []) : null,
           totalQty: totalQtyLocal,
@@ -1809,7 +1890,7 @@ export default function SalesNew() {
               date: String(businessDate||'').slice(0,10),
               orderType,
               tokenNo: createdRecall?.tokenNo || '',
-              waiterId: orderType==='Dine-in' ? kotWaiterId : '',
+              waiterId: String(kotWaiterId || '').trim(),
               tableNo: orderType==='Dine-in' ? kotTable : '',
               floor: orderType==='Dine-in' && kotTable ? (tables.find(t => (t.name || t.label || t.code || String(t)) === kotTable)?.floor || '') : '',
               customerName: orderType==='Delivery' ? payName : '',
@@ -1869,7 +1950,7 @@ export default function SalesNew() {
             }),
             tokenNo: (createdRecall?.tokenNo || ''),
             orderType,
-            waiterId: orderType==='Dine-in' ? kotWaiterId : '',
+            waiterId: String(kotWaiterId || '').trim(),
             tableNo: orderType==='Dine-in' ? kotTable : '',
             floor,
             remarks: kotRemarks || '',
@@ -2039,6 +2120,12 @@ export default function SalesNew() {
       open={showPayMethod}
       totalAmount={Number(recallToPay?.totalAmount || 0)}
       items={Array.isArray(recallToPay?.items) ? recallToPay.items : []}
+      subtotal={Number(recallToPay?.subtotal || 0)}
+      itemsDiscount={Number(recallToPay?.itemsDiscount || 0)}
+      billDiscount={Number(recallToPay?.billDiscount || 0)}
+      taxAmt={Number(recallToPay?.taxAmt || 0)}
+      serviceAmt={Number(recallToPay?.serviceAmt || 0)}
+      deliveryAmt={Number(recallToPay?.deliveryAmt || recallToPay?.deliveryCharges || 0)}
       tableNo={recallToPay?.tableNo || ''}
       waiterName={
         recallToPay?.waiterName

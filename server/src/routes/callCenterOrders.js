@@ -39,16 +39,41 @@ function callCenterListScope(req) {
   return branchFilter(req, { allAccessible: true })
 }
 
-/** List — all branches by default; optional ?branchId= to narrow */
+/** List — all branches by default; optional ?branchId= to narrow.
+ *  Optional ?from=&to= (YYYY-MM-DD) filters by createdAt calendar day.
+ *  Optional ?status= or ?tab=remaining|complete|all for status groups.
+ */
 router.get('/', authRequired, async (req, res, next) => {
   try {
     const filter = callCenterListScope(req)
-    if (req.query.status) filter.status = String(req.query.status)
-    // Open / active queue: keep tracking through kitchen until completed
-    else if (req.query.pendingOnly === '1') {
+    if (req.query.status) {
+      filter.status = String(req.query.status)
+    } else if (req.query.pendingOnly === '1') {
+      // Open / active queue: keep tracking through kitchen until completed
       filter.status = { $in: ['pending', 'accepted', 'kot_created', 'preparing', 'ready'] }
+    } else {
+      const tab = String(req.query.tab || '').toLowerCase()
+      if (tab === 'remaining') {
+        filter.status = { $in: ['pending', 'accepted'] }
+      } else if (tab === 'complete') {
+        filter.status = { $in: ['kot_created', 'preparing', 'ready', 'completed', 'cancelled', 'expired'] }
+      }
     }
-    const list = await CallCenterOrder.find(filter).sort({ createdAt: -1 }).limit(500).lean()
+
+    const from = String(req.query.from || '').slice(0, 10)
+    const to = String(req.query.to || '').slice(0, 10)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(from) || /^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      filter.createdAt = {}
+      if (/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+        filter.createdAt.$gte = new Date(`${from}T00:00:00.000`)
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+        filter.createdAt.$lte = new Date(`${to}T23:59:59.999`)
+      }
+    }
+
+    const limit = Math.min(Math.max(Number(req.query.limit) || 1000, 50), 5000)
+    const list = await CallCenterOrder.find(filter).sort({ createdAt: -1 }).limit(limit).lean()
     res.json(list)
   } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message })

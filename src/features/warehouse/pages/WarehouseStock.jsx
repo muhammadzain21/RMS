@@ -385,7 +385,7 @@ export default function WarehouseStock() {
         pageSize={9999}
         showLimit={false}
         hidePagination
-        maxHeight={520}
+        maxHeight={null}
       />
 
       <Pagination

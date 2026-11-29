@@ -1042,11 +1042,15 @@ async function renderHtmlToPdfBuffer(html) {
     webPreferences: { backgroundThrottling: false },
   })
   try {
-    await printWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(String(html || '')))
-    // preferCSSPageSize honors the report's own @page size/margins (A4, 12mm)
+    const src = String(html || '')
+    const landscape = /@page\s*\{[^}]*landscape/i.test(src) || /\bclass="[^"]*\blandscape\b/i.test(src)
+    await printWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(src))
+    // preferCSSPageSize honors the report's own @page size/margins; landscape flag
+    // is also set explicitly because some Electron builds ignore landscape in @page alone.
     return await printWin.webContents.printToPDF({
       printBackground: true,
       pageSize: 'A4',
+      landscape,
       preferCSSPageSize: true,
       margins: { marginType: 'default' },
     })

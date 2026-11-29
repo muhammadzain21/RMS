@@ -468,6 +468,12 @@ async function pushDaybookViaRest({ cloud, token, cloudToken, branchId, dayDocs 
       countedCash: Number(row.countedCash || 0),
       variance: Number(row.variance || 0),
       note: String(row.note || ''),
+      waterMeterReading: row.waterMeterReading === '' || row.waterMeterReading == null
+        ? null
+        : Number(row.waterMeterReading),
+      electricityMeterReading: row.electricityMeterReading === '' || row.electricityMeterReading == null
+        ? null
+        : Number(row.electricityMeterReading),
       userId: String(row.userId || ''),
       userName: String(row.userName || ''),
     }

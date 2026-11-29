@@ -1,4 +1,4 @@
-import { groupItemsByCategory } from '@features/sales/utils/cartUtils.js'
+import { groupItemsByCategory, dealGroupHeaderLabel } from '@features/sales/utils/cartUtils.js'
 import { THERMAL_SLIP_CSS, PROFESSIONAL_SLIP_CSS } from '@features/sales/utils/thermalCss.js'
 import { openSlipPreviewDialog } from '@features/sales/utils/slipPreview.js'
 import { tryEscPosPrint } from '@features/sales/utils/escposClient.js'
@@ -79,7 +79,7 @@ export function buildKOTEscPos(opts = {}) {
   out += `${line()}\n`
   for (const g of groups) {
     const showHead = g.showHeader !== false && !!String(g.categoryName || '').trim()
-    if (showHead) out += `${String(g.categoryName).toUpperCase()}:\n`
+    if (showHead) out += `${String(dealGroupHeaderLabel(g)).toUpperCase()}\n`
     for (const { it } of g.items) {
       const name = getItemName(it)
       const qty = String(Number(it.qty || 0))
@@ -138,7 +138,7 @@ export function buildKOTHtml(opts = {}) {
     const rowsHtml = groups.map((g) => {
       const showHead = g.showHeader !== false && !!String(g.categoryName || '').trim()
       const head = showHead
-        ? `<tr class="cat-head"><td class="desc" colspan="2">${escapeHtml(g.categoryName)}:</td></tr>`
+        ? `<tr class="cat-head"><td class="desc" colspan="2">${escapeHtml(dealGroupHeaderLabel(g))}</td></tr>`
         : ''
       const itemRows = g.items.map(({ it }) =>
         `<tr class="${showHead ? 'cat-item' : ''}"><td class="desc">${getItemName(it)}</td><td class="qty"><b>${Number(it.qty||0)}</b></td></tr>`

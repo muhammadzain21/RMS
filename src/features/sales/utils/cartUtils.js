@@ -278,6 +278,7 @@ export function groupItemsByCategory(items, menu = [], categories = []) {
         || findCategoryByName(categories, it.custom?.category || it.mods.dealCategoryName)
       const key = `deal:${dealGroupId}`
       const packagePrice = getCategoryPackagePrice(dealCat, it)
+      const dealQty = Math.max(1, Number(it.mods?.dealQty || 1))
       if (!indexByKey.has(key)) {
         indexByKey.set(key, groups.length)
         groups.push({
@@ -285,9 +286,13 @@ export function groupItemsByCategory(items, menu = [], categories = []) {
           categoryName: dealCat?.name || it.mods.dealCategoryName || 'Deal',
           category: dealCat,
           packagePrice,
+          dealQty,
           items: [],
           showHeader: true,
         })
+      } else {
+        const g = groups[indexByKey.get(key)]
+        g.dealQty = Math.max(Number(g.dealQty || 1), dealQty)
       }
       groups[indexByKey.get(key)].items.push({ it, menuItem: m })
       continue
@@ -330,6 +335,13 @@ export function groupItemsByCategory(items, menu = [], categories = []) {
     groups[indexByKey.get(key)].items.push({ it, menuItem: m })
   }
   return groups
+}
+
+/** Header text for a deal/package group, e.g. "Deals 2: 2" when qty > 1. */
+export function dealGroupHeaderLabel(group) {
+  const name = String(group?.categoryName || 'Deal').trim() || 'Deal'
+  const qty = Math.max(1, Number(group?.dealQty || group?.items?.[0]?.it?.mods?.dealQty || 1))
+  return qty > 1 ? `${name}: ${qty}` : `${name}:`
 }
 
 /** Unit price to persist on a sale/recall line (0 when category package pricing applies). */

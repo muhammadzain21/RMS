@@ -1,4 +1,4 @@
-import { groupItemsByCategory, getCategoryPackagePrice } from '@features/sales/utils/cartUtils.js'
+import { groupItemsByCategory, getCategoryPackagePrice, dealGroupHeaderLabel, resolveMenuUnitPrice } from '@features/sales/utils/cartUtils.js'
 import { THERMAL_SLIP_CSS, PROFESSIONAL_SLIP_CSS } from '@features/sales/utils/thermalCss.js'
 import { openSlipPreviewDialog } from '@features/sales/utils/slipPreview.js'
 import { printThermalInPage, trySilentPrint, tryElectronPrintDialog, fmt, escapeHtml } from '@features/sales/utils/shared.js'
@@ -70,12 +70,12 @@ export async function printSaleReceiptUtil(opts = {}) {
     const isReprint = !!opts.createdAt
 
     const categories = Array.isArray(state.categories) ? state.categories : []
+    const orderType = opts.orderType || 'Take-away'
     const getMenuItem = (id) => menu.find(m => m.id === id)
     const getRate = (m, it) => {
-      if (typeof it?.price === 'number') return Number(it.price || 0)
-      if (!m && it?.custom) return Number(it.custom.price || 0)
-      if (!m) return 0
-      return Number(m.price || 0)
+      if (typeof it?.price === 'number' && Number.isFinite(it.price)) return Number(it.price || 0)
+      // Foodpanda / custom / menu — same rules as cart (priceFoodpanda when set)
+      return resolveMenuUnitPrice(m, orderType, it)
     }
     const getSizeCode = (it) => String(it?.mods?.size || it?.size || '').trim().toUpperCase()
     const getName = (m, it) => it?.custom?.name || m?.name || it?.name || it?.itemName || 'Item'
@@ -99,7 +99,8 @@ export async function printSaleReceiptUtil(opts = {}) {
     for (const g of groups) {
       const pkg = Number(g.packagePrice || 0) || getCategoryPackagePrice(g.category, g.items[0]?.it)
       if (pkg > 0) {
-        subtotal += pkg
+        const dealQty = Math.max(1, Number(g.dealQty || g.items[0]?.it?.mods?.dealQty || 1))
+        subtotal += pkg * dealQty
       } else {
         for (const { it, menuItem } of g.items) {
           subtotal += getRate(menuItem, it) * qty(it)
@@ -114,7 +115,6 @@ export async function printSaleReceiptUtil(opts = {}) {
     const total = Math.max(0, subtotal - itemsDiscount - billDiscount + taxAmt + serviceAmt + deliveryAmt)
     const tipAmt = Math.max(0, Number(opts.tipAmount || 0))
 
-    const orderType = opts.orderType || 'Take-away'
     const BANK_CHANNELS = { ubl: 'UBL', mcb: 'MCB', bank_account: 'Bank Account', jazzcash: 'JazzCash', easypaisa: 'EasyPaisa', sadapay: 'SadaPay', nayapay: 'NayaPay', raast: 'Raast', upaisa: 'UPaisa', zindigi: 'Zindigi' }
     const payMethodLabel = (p) => {
       const m = String(p?.method || '').toLowerCase()
@@ -198,9 +198,11 @@ export async function printSaleReceiptUtil(opts = {}) {
 
     const rowsHtml = groups.map((g) => {
       const pkg = Number(g.packagePrice || 0) || getCategoryPackagePrice(g.category, g.items[0]?.it)
+      const dealQty = Math.max(1, Number(g.dealQty || g.items[0]?.it?.mods?.dealQty || 1))
       const showHead = g.showHeader !== false && !!String(g.categoryName || '').trim()
+      const headLabel = showHead ? dealGroupHeaderLabel({ ...g, dealQty }) : ''
       const head = showHead
-        ? `<tr class="cat-head"><td class="desc" colspan="4">${escapeHtml(g.categoryName)}:</td></tr>`
+        ? `<tr class="cat-head"><td class="desc" colspan="4">${escapeHtml(headLabel)}</td></tr>`
         : ''
       const itemRows = g.items.map(({ it, menuItem }) => {
         const name = buildDisplayName(it)
@@ -224,9 +226,9 @@ export async function printSaleReceiptUtil(opts = {}) {
       const priceRow = pkg > 0 && showHead
         ? `<tr class="cat-price">
             <td class="desc">${escapeHtml(g.categoryName)} price</td>
-            <td class="qty">1</td>
+            <td class="qty">${dealQty}</td>
             <td class="rate">${fmt(pkg)}</td>
-            <td class="amount">${fmt(pkg)}</td>
+            <td class="amount">${fmt(pkg * dealQty)}</td>
           </tr>`
         : ''
       return head + itemRows + priceRow

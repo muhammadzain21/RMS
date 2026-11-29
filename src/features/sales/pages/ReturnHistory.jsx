@@ -20,8 +20,6 @@ export default function ReturnHistory() {
  const [search, setSearch] = useState('')
  const [page, setPage] = useState(1)
  const [limit, setLimit] = useState(100)
- const [jump, setJump] = useState(1)
- // Removed detail drawer and selected state
 
  const API = import.meta.env.VITE_API_BASE || 'http://localhost:5000'
  const authHeaders = token ? { Authorization: `Bearer ${token}` } : {}
@@ -170,36 +168,56 @@ export default function ReturnHistory() {
  }
  }
 
+ // Reset to first page when the business-date range changes
+ useEffect(() => { setPage(1) }, [fromDate, toDate])
+
  return (
- <div className="space-y-4"><div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"><h1 className="page-title">Return History
+ <div className="space-y-4"><div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"><h1 className="text-2xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">Return History
  </h1></div>
 
  {isTodayClosed && (
- <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 dark:bg-amber-900/20 dark:border-amber-800"><div className="flex items-center gap-2 text-amber-800 dark:text-amber-200"><span className="font-semibold">Today is closed. Edits for today are locked.</span></div></div>
+ <div className="px-4 py-3 rounded-xl bg-amber-50 border-2 border-amber-200 text-amber-900 text-sm">Today is closed. Edits for today are locked.</div>
  )}
  {isFilterDateClosed && (
- <div className="p-4 rounded-xl bg-yellow-50 border border-yellow-200 dark:bg-yellow-900/20 dark:border-yellow-800"><div className="flex items-center gap-2 text-yellow-800 dark:text-yellow-200"><span className="font-semibold">Selected date is closed. Deleting returns for this date is disabled.</span></div></div>
+ <div className="px-4 py-3 rounded-xl bg-yellow-50 border-2 border-yellow-200 text-yellow-900 text-sm">Selected date is closed. Deleting returns for this date is disabled.</div>
  )}
 
- <div className="flex flex-wrap items-center gap-4 p-4 rounded-xl card card-pad"><div className="flex gap-3 flex-shrink-0"><button onClick={openPrintPreview} className="ui-btn ui-btn-print">Print</button><button onClick={exportPDF} className="ui-btn ui-btn-pdf">PDF</button><button onClick={exportCSV} className="ui-btn ui-btn-csv">CSV</button></div><div className="flex-shrink-0"><DatePicker label="From" value={fromDate} onChange={v => setFromDate(v)} /></div><div className="flex-shrink-0"><DatePicker label="To" value={toDate} onChange={v => setToDate(v)} /></div><div className="flex-1 min-w-0 basis-full sm:basis-auto"><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search returns..." className="w-full px-4 py-2 border-2 border-indigo-200 dark:border-indigo-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500 transition-all" /></div></div><div className="border-2 border-gray-200 dark:border-gray-700 rounded-xl overflow-x-auto shadow-sm"><table className="min-w-full text-sm"><thead className="bg-gradient-to-r from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900"><tr>
+ <div className="filter-toolbar p-3 sm:p-4 rounded-xl bg-gradient-to-r from-indigo-100 to-purple-100 dark:from-indigo-950/40 dark:to-purple-950/40 border-2 border-indigo-300 dark:border-indigo-800">
+  <div className="filter-actions flex flex-wrap gap-2">
+    <button type="button" onClick={openPrintPreview} className="ui-btn ui-btn-print">Print</button>
+    <button type="button" onClick={exportPDF} className="ui-btn ui-btn-pdf">PDF</button>
+    <button type="button" onClick={exportCSV} className="ui-btn ui-btn-csv">CSV</button>
+  </div>
+  <div className="filter-field min-w-0">
+    <DatePicker label="From" value={fromDate} onChange={v => { setFromDate(v); setPage(1) }} className="w-full" />
+  </div>
+  <div className="filter-field min-w-0">
+    <DatePicker label="To" value={toDate} onChange={v => { setToDate(v); setPage(1) }} className="w-full" />
+  </div>
+  <div className="filter-search min-w-0 flex-1 basis-full sm:basis-auto">
+    <label className="mb-1 block text-xs font-semibold text-indigo-700 dark:text-indigo-300 sm:sr-only">Search</label>
+    <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" className="w-full px-4 py-2.5 border-2 border-indigo-200 dark:border-indigo-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500" />
+  </div>
+ </div>
+ <div className="border-2 border-indigo-300 dark:border-indigo-800 rounded-xl overflow-x-auto shadow-sm"><table className="min-w-full text-sm"><thead className="bg-gradient-to-r from-gray-100 to-gray-50 dark:from-gray-800 dark:to-gray-900"><tr>
  {cols.map(c => (
- <th key={c.key} className="text-left px-4 py-3 font-semibold text-gray-700 dark:text-gray-300">{c.label}</th>
+ <th key={c.key} className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">{c.label}</th>
  ))}
  </tr></thead><tbody>
  {pagedRows.map(r => (
  <tr key={r.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
  {cols.map(c => (
- <td key={c.key} className="px-4 py-3">{c.render ? c.render(r) : r[c.key]}</td>
+ <td key={c.key} className="p-3">{c.render ? c.render(r) : r[c.key]}</td>
  ))}
  </tr>
  ))}
  {pagedRows.length === 0 && (
- <tr><td colSpan={cols.length} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400"><div className="text-4xl mb-2"></div><div>No returns found</div></td></tr>
+ <tr><td colSpan={cols.length} className="p-8 text-center text-gray-500 dark:text-gray-400">No returns found</td></tr>
  )}
  </tbody></table></div>
 
  {total > 0 && (
- <Pagination page={page} pages={totalPages} total={total} limit={limit} onLimitChange={n=>{ setLimit(n); setJump(1) }} onPageChange={setPage} />
+ <Pagination page={page} pages={totalPages} total={total} limit={limit} onLimitChange={n=>{ setLimit(n); setPage(1) }} onPageChange={setPage} />
  )}
 
  {ConfirmDialog}

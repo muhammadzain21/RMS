@@ -12,7 +12,7 @@ import DatePicker from '@shared/components/DatePicker.jsx'
 import { previewHtmlReport, downloadHtmlReport, wrapReportDoc, reportSummary, reportSec, reportTable } from '@shared/utils/reportDoc.js'
 import { useLiveRefresh } from '@/hooks/useLiveRefresh.js'
 import { useBusinessDateValue } from '@/hooks/useBusinessDateFilter.js'
-import { groupItemsByCategory } from '@features/sales/utils/cartUtils.js'
+import { groupItemsByCategory, dealGroupHeaderLabel } from '@features/sales/utils/cartUtils.js'
 import { playKdsAlert } from '@features/sales/utils/kdsSounds.js'
 
 const API = import.meta.env.VITE_API_BASE || 'http://localhost:5000'
@@ -67,6 +67,10 @@ function fmtClock(date) {
   }
 }
 
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+
 function durationLabel(start, end) {
   if (!start || !end) return '—'
   const ms = new Date(end).getTime() - new Date(start).getTime()
@@ -75,9 +79,9 @@ function durationLabel(start, end) {
   const hrs = Math.floor(totalSec / 3600)
   const mins = Math.floor((totalSec % 3600) / 60)
   const secs = totalSec % 60
-  if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`
-  if (mins > 0) return `${mins}m ${secs}s`
-  return `${secs}s`
+  // Stopwatch style so seconds keep counting visibly
+  if (hrs > 0) return `${hrs}:${pad2(mins)}:${pad2(secs)}`
+  return `${pad2(mins)}:${pad2(secs)}`
 }
 
 function kotCompletedAt(kot) {
@@ -103,8 +107,15 @@ export default function KDS() {
   const knownActiveIdsRef = useRef(null) // null = first load (don't beep)
   const unreadActiveRef = useRef(new Set()) // keep alerting until muted or marked read
   const [unreadAlertCount, setUnreadAlertCount] = useState(0)
+  // 1s tick so open-order Time acts like a live stopwatch (not only on KOT poll)
+  const [nowTick, setNowTick] = useState(() => Date.now())
   const soundOnRef = useRef(soundOn)
   useEffect(() => { soundOnRef.current = soundOn }, [soundOn])
+
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
 
   const syncUnreadCount = () => setUnreadAlertCount(unreadActiveRef.current.size)
 
@@ -295,7 +306,7 @@ export default function KDS() {
         <div key={g.key} className={showHead ? 'space-y-1' : undefined}>
           {showHead ? (
             <div className="text-[11px] font-extrabold uppercase tracking-wide text-amber-700 dark:text-amber-300 pt-0.5">
-              {g.categoryName}:
+              {dealGroupHeaderLabel(g)}
             </div>
           ) : null}
           {g.items.map(({ it }, idx) => {
@@ -635,7 +646,8 @@ export default function KDS() {
                     const isUrgent = col.key === 'active' && elapsed > 300
                     const isVeryUrgent = col.key === 'active' && elapsed > 600
                     const doneAt = kotCompletedAt(kot)
-                    const durationEnd = doneAt || (col.key !== 'completed' ? new Date() : null)
+                    // Open cards use nowTick so seconds advance every second
+                    const durationEnd = doneAt || (col.key !== 'completed' ? nowTick : null)
                     const duration = durationLabel(kot.createdAt, durationEnd)
 
                     return (

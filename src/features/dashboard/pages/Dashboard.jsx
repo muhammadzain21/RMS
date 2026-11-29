@@ -7,16 +7,18 @@ import {
   ShoppingCart,
   CheckCircle2,
   Clock,
-  Banknote,
   Wallet,
-  Tag,
-  UserX,
   Printer,
   FileDown,
   FileSpreadsheet,
   BarChart3,
   Users,
   UserPlus,
+  Droplets,
+  Zap,
+  HandCoins,
+  ShoppingBag,
+  Receipt,
   ArrowLeftRight,
   ArrowDownCircle,
   ArrowUpCircle,
@@ -28,7 +30,7 @@ import { useBusinessDateValue } from '@/hooks/useBusinessDateFilter.js'
 import DatePicker from '@shared/components/DatePicker.jsx'
 import PageHero from '@shared/components/UiPageHero.jsx'
 import { createLineTotal } from '@features/sales/utils/cartUtils.js'
-import { formatTime12 } from '@shared/utils/dateUtils.js'
+import { formatTime12, recordDateTime } from '@shared/utils/dateUtils.js'
 import { wrapReportDoc, reportSummary, reportSec, reportTable, previewHtmlReport, downloadHtmlReport } from '@shared/utils/reportDoc.js'
 
 const PIE_COLORS = ['#3b82f6', '#6366f1', '#0ea5e9', '#10b981', '#f59e0b']
@@ -58,19 +60,8 @@ function fmt(n) {
   return num(n).toLocaleString(undefined, { maximumFractionDigits: 2 })
 }
 
-function billDiscountOf(s) {
-  const itemsDisc = num(s.itemsDiscount)
-  const billDisc = num(s.billDiscount)
-  const combined = num(s.discount)
-  return billDisc || (combined ? Math.max(0, combined - itemsDisc) : 0) || combined
-}
-
-function totalDiscountOf(s) {
-  return num(s.itemsDiscount) + billDiscountOf(s)
-}
-
-function saleGrossBeforeTaxService(s) {
-  return num(s.total) - num(s.serviceAmt) - num(s.taxAmt) + totalDiscountOf(s)
+function fmtMoney(n) {
+  return `PKR ${fmt(n)}`
 }
 
 function customerKey(s) {
@@ -106,14 +97,6 @@ function heldTotal(h, lineTotal) {
   return items.reduce((a, it) => a + lineTotal(null, it), 0)
 }
 
-function voidLineTotal(v, lineTotal, menu) {
-  const items = Array.isArray(v.items) ? v.items : []
-  return items.reduce((a, it) => {
-    const m = menu.find(x => x.id === it.itemId)
-    return a + lineTotal(m, it)
-  }, 0)
-}
-
 function durationBucket(minutes) {
   if (minutes == null || minutes < 0) return '60 + mins'
   if (minutes <= 15) return '15 mins'
@@ -121,11 +104,6 @@ function durationBucket(minutes) {
   if (minutes <= 45) return '45 mins'
   if (minutes <= 60) return '60 mins'
   return '60 + mins'
-}
-
-function isPaidMethod(pm) {
-  const m = String(pm || 'cash').toLowerCase()
-  return m === 'cash' || m === 'card' || m === 'bank' || m === 'split'
 }
 
 function saleTenderAmt(sale, methods) {
@@ -171,27 +149,11 @@ function StatCard({ title, value, icon: Icon, iconColor = 'bg-blue-500' }) {
   )
 }
 
-function MiniStat({ title, value, icon: Icon, iconColor = 'bg-blue-500' }) {
-  return (
-    <div className="relative overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md flex-1 min-w-[8.5rem]">
-      <div className="flex items-center justify-between gap-2">
-        <div className="space-y-1 min-w-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-body)]">{title}</span>
-          <div className="text-lg font-bold tracking-tight text-[var(--color-text-primary)]">{fmt(value)}</div>
-        </div>
-        <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${iconColor} text-white shadow-sm`}>
-          <Icon className="h-4 w-4" />
-        </div>
-      </div>
-    </div>
-  )
-}
-
 function Panel({ title, icon: Icon, children, className = '' }) {
   return (
     <div className={`rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-sm ${className}`}>
-      <div className="mb-4 flex items-center gap-2 text-[var(--color-text-primary)] font-semibold">
-        {Icon ? <Icon className="h-4 w-4 text-blue-500" /> : null}
+      <div className="mb-4 flex items-center gap-2.5 text-lg font-bold tracking-tight text-[var(--color-text-primary)] sm:text-xl">
+        {Icon ? <Icon className="h-5 w-5 shrink-0 text-blue-500" /> : null}
         {title}
       </div>
       {children}
@@ -207,7 +169,6 @@ export default function Dashboard() {
 
   const [selectedDate, setSelectedDate] = useBusinessDateValue()
   const [refreshing, setRefreshing] = useState(false)
-  const [voidRows, setVoidRows] = useState([])
   const [attendanceRows, setAttendanceRows] = useState([])
   const [biometricByStaff, setBiometricByStaff] = useState(() => new Map())
   const [pieIndex, setPieIndex] = useState(0)
@@ -217,6 +178,10 @@ export default function Dashboard() {
   const [dayExpenses, setDayExpenses] = useState(null)
   // Pay In / Out rows for selected business date
   const [dayPayInOuts, setDayPayInOuts] = useState(null)
+  // Cash staff advances (issue, not sale-linked) for selected date
+  const [dayStaffAdvances, setDayStaffAdvances] = useState(null)
+  // Staff pay-later purchases for selected date
+  const [dayStaffPurchases, setDayStaffPurchases] = useState(null)
 
   const lineTotal = useMemo(() => createLineTotal(state.settings?.modifiers || {}), [state.settings?.modifiers])
 
@@ -313,26 +278,15 @@ export default function Dashboard() {
 
   const salesSummary = useMemo(() => {
     const transactions = daySales.length
-    let sale = 0
-    let discount = 0
-    let charges = 0
-    let taxIn = 0
-    let taxEx = 0
     let total = 0
-    let paid = 0
     let tipsFromSales = 0
     let deliveryFromSales = 0
     let cashSales = 0
     let cardSales = 0
     let bankSales = 0
     let foodpandaSales = 0
+    let staffFood = 0
     daySales.forEach(s => {
-      sale += saleGrossBeforeTaxService(s)
-      discount += totalDiscountOf(s)
-      charges += num(s.serviceAmt) + num(s.deliveryAmt || s.deliveryCharges)
-      const tax = num(s.taxAmt)
-      if (s.taxInclusive) taxIn += tax
-      else taxEx += tax
       total += num(s.total)
       tipsFromSales += Math.max(0, num(s.tipAmount))
       deliveryFromSales += Math.max(0, num(s.deliveryAmt || s.deliveryCharges))
@@ -346,35 +300,34 @@ export default function Dashboard() {
         cashSales += saleTenderAmt(s, 'cash')
         cardSales += saleTenderAmt(s, 'card')
         bankSales += saleTenderAmt(s, ['bank', 'online'])
-      }
-      if (isPaidMethod(s.paymentMethod) || paymentBucket(s) === 'foodpanda' || isFp) {
-        paid += num(s.total) + Math.max(0, num(s.tipAmount))
+        staffFood += saleTenderAmt(s, 'staff')
       }
     })
+    // Selected-date expenses only
     const dayExp = Array.isArray(dayExpenses)
-      ? dayExpenses
+      ? dayExpenses.filter(e => String(e.date) === String(selectedDate))
       : (state.expenses || []).filter(e => String(e.date) === String(selectedDate))
     const cashExpenses = dayExp
       .filter(e => String(e.accountHead || 'cash').toLowerCase() !== 'bank')
       .reduce((a, e) => a + num(e.amount), 0)
-    const expense = dayExp.reduce((a, e) => a + num(e.amount), 0)
-    const ioRows = Array.isArray(dayPayInOuts) ? dayPayInOuts : (state.payInOuts || [])
+    const ioRows = (Array.isArray(dayPayInOuts) ? dayPayInOuts : (state.payInOuts || []))
+      .filter(p => String(p.date) === String(selectedDate))
     const isTipCat = (cat) => /waiter\s*tip/i.test(cat) || /^tips?$/i.test(String(cat || '').trim())
     const isDelCat = (cat) => /delivery\s*charges?/i.test(cat) || /^delivery$/i.test(String(cat || '').trim())
     const tipPayOut = ioRows
-      .filter(p => String(p.date) === String(selectedDate) && String(p.type || '').toUpperCase() === 'OUT' && isTipCat(p.category))
+      .filter(p => String(p.type || '').toUpperCase() === 'OUT' && isTipCat(p.category))
       .reduce((a, p) => a + num(p.amount), 0)
     const deliveryPayOut = ioRows
-      .filter(p => String(p.date) === String(selectedDate) && String(p.type || '').toUpperCase() === 'OUT' && isDelCat(p.category))
+      .filter(p => String(p.type || '').toUpperCase() === 'OUT' && isDelCat(p.category))
       .reduce((a, p) => a + num(p.amount), 0)
     const tips = tipsFromSales > 0 ? tipsFromSales : tipPayOut
     const deliveryCharges = deliveryFromSales > 0 ? deliveryFromSales : deliveryPayOut
     const payIn = ioRows
-      .filter(p => String(p.date) === String(selectedDate) && String(p.type || '').toUpperCase() === 'IN')
+      .filter(p => String(p.type || '').toUpperCase() === 'IN')
       .reduce((a, p) => a + num(p.amount), 0)
-    const payOutManual = ioRows
+    const payOut = ioRows
       .filter(p => {
-        if (String(p.date) !== String(selectedDate) || String(p.type || '').toUpperCase() !== 'OUT') return false
+        if (String(p.type || '').toUpperCase() !== 'OUT') return false
         const cat = String(p.category || '')
         return !isTipCat(cat) && !isDelCat(cat)
       })
@@ -385,14 +338,41 @@ export default function Dashboard() {
       if (state.daybook?.date === selectedDate) return num(state.daybook?.openingCash)
       return 0
     })()
-    const expectedCash = openingCash + cashSales + payIn - payOutManual - cashExpenses - tips - deliveryCharges
+    // Cash advances only (exclude sale-linked staff-food advances)
+    const advanceRows = Array.isArray(dayStaffAdvances)
+      ? dayStaffAdvances
+      : []
+    const staffAdvances = advanceRows
+      .filter(a => {
+        if (String(a.date || '') !== String(selectedDate)) return false
+        const t = String(a.type || 'issue')
+        if (t !== 'issue') return false
+        if (a.saleId) return false
+        return true
+      })
+      .reduce((a, r) => a + num(r.amount), 0)
+    // Net = total sales − cash deductions (pay out, cash expense, delivery, tips, staff advances, staff food)
+    const netSales = total - payOut - cashExpenses - deliveryCharges - tips - staffAdvances - staffFood
     const billSize = transactions ? total / transactions : 0
     return {
-      transactions, sale, discount, charges, taxIn, taxEx, total, paid, billSize, expense,
-      cashSales, cardSales, bankSales, foodpandaSales,
-      tips, deliveryCharges, cashExpenses, openingCash, payIn, payOut: payOutManual, expectedCash,
+      transactions,
+      total,
+      billSize,
+      cashSales,
+      cardSales,
+      bankSales,
+      foodpandaSales,
+      staffFood,
+      staffAdvances,
+      tips,
+      deliveryCharges,
+      cashExpenses,
+      openingCash,
+      payIn,
+      payOut,
+      netSales,
     }
-  }, [daySales, state.expenses, dayExpenses, dayPayInOuts, state.payInOuts, state.cashOpenings, state.daybook, selectedDate])
+  }, [daySales, state.expenses, dayExpenses, dayPayInOuts, state.payInOuts, state.cashOpenings, state.daybook, selectedDate, dayStaffAdvances])
 
   const recallStartByToken = useMemo(() => {
     const map = new Map()
@@ -431,62 +411,78 @@ export default function Dashboard() {
     setPieIndex(0)
   }, [selectedDate, timeBuckets.pieData.length])
 
-  const posStats = useMemo(() => {
-    let sale = 0
-    let settled = 0
-    let discount = 0
-    let gift = 0
-    daySales.forEach(s => {
-      sale += saleGrossBeforeTaxService(s)
-      discount += totalDiscountOf(s)
-      const pm = String(s.paymentMethod || '').toLowerCase()
-      if (pm === 'complimentary') gift += num(s.total)
-      if (isPaidMethod(pm)) settled += num(s.total)
-    })
-    const voidTotal = voidRows.reduce((a, v) => a + voidLineTotal(v, lineTotal, state.menu || []), 0)
-    return { sale, settled, discount, gift, void: voidTotal }
-  }, [daySales, voidRows, lineTotal, state.menu])
+  const staffById = useMemo(() => {
+    const m = new Map()
+    for (const s of state.staff || []) {
+      const id = String(s.id || s._id || '')
+      if (id) m.set(id, s)
+    }
+    return m
+  }, [state.staff])
 
-  const paymentRows = useMemo(() => {
-    const buckets = { bank: 0, cash: 0, card: 0, foodpanda: 0 }
-    daySales.forEach(s => {
-      const pays = Array.isArray(s.payments) ? s.payments.filter(p => Number(p?.amount || 0) > 0) : []
-      if (pays.length > 1 || String(s.paymentMethod || '').toLowerCase() === 'split') {
-        buckets.cash += saleTenderAmt(s, 'cash')
-        buckets.card += saleTenderAmt(s, 'card')
-        buckets.bank += saleTenderAmt(s, ['bank', 'online'])
-        buckets.foodpanda += saleTenderAmt(s, ['foodpanda', 'food_panda', 'food panda'])
-        return
-      }
-      const b = paymentBucket(s)
-      if (!b || b === 'split') return
-      buckets[b] += num(s.total)
-    })
-    return [
-      { type: 'Bank Account', amount: buckets.bank },
-      { type: 'Cash', amount: buckets.cash },
-      { type: 'Card', amount: buckets.card },
-      { type: 'Food Panda', amount: buckets.foodpanda },
-    ]
-  }, [daySales])
+  const staffAdvanceRows = useMemo(() => {
+    const rows = Array.isArray(dayStaffAdvances) ? dayStaffAdvances : []
+    return rows
+      .filter(a => String(a.date || '') === String(selectedDate) && !a.saleId)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+  }, [dayStaffAdvances, selectedDate])
 
-  const billAnalysis = useMemo(() => {
-    const bookings = (state.advanceBookings || []).filter(b => b.date === selectedDate)
-    const bookedFromBookings = bookings
-      .filter(b => String(b.status || '').toLowerCase() !== 'completed' && String(b.status || '').toLowerCase() !== 'cancelled')
-      .reduce((a, b) => a + num(b.deposit), 0)
-    const paidBookings = bookings
-      .filter(b => String(b.status || '').toLowerCase() === 'completed')
-      .reduce((a, b) => a + num(b.deposit), 0)
-    const heldAmt = pendingHelds.reduce((a, h) => a + heldTotal(h, lineTotal), 0)
-    const billBooked = bookedFromBookings + heldAmt
-    const billPaid = paidBookings
-    return { billBooked, billPaid, totalPayable: Math.max(0, billBooked - billPaid) }
-  }, [state.advanceBookings, pendingHelds, selectedDate, lineTotal])
+  const staffAdvanceTotal = useMemo(
+    () => staffAdvanceRows
+      .filter(r => String(r.type || 'issue') === 'issue')
+      .reduce((a, r) => a + num(r.amount), 0),
+    [staffAdvanceRows],
+  )
+
+  const staffPurchaseRows = useMemo(() => {
+    const rows = Array.isArray(dayStaffPurchases) ? dayStaffPurchases : []
+    return rows
+      .filter(p => String(p.date || '') === String(selectedDate))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+  }, [dayStaffPurchases, selectedDate])
+
+  const staffPurchaseTotal = useMemo(
+    () => staffPurchaseRows.reduce((a, r) => a + num(r.amount), 0),
+    [staffPurchaseRows],
+  )
+
+  const expenseRows = useMemo(() => {
+    const rows = Array.isArray(dayExpenses)
+      ? dayExpenses
+      : (state.expenses || []).filter(e => String(e.date) === String(selectedDate))
+    return [...rows]
+      .filter(e => String(e.date) === String(selectedDate))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+  }, [dayExpenses, state.expenses, selectedDate])
+
+  const expensePanel = useMemo(() => {
+    const approved = expenseRows.filter(e => String(e.status || '').toLowerCase() === 'approved')
+    const pending = expenseRows.filter(e => String(e.status || '').toLowerCase() !== 'approved')
+    const cash = expenseRows
+      .filter(e => String(e.accountHead || 'cash').toLowerCase() !== 'bank')
+      .reduce((a, e) => a + num(e.amount), 0)
+    const bank = expenseRows
+      .filter(e => String(e.accountHead || '').toLowerCase() === 'bank')
+      .reduce((a, e) => a + num(e.amount), 0)
+    return {
+      rows: expenseRows,
+      total: expenseRows.reduce((a, e) => a + num(e.amount), 0),
+      cash,
+      bank,
+      approvedTotal: approved.reduce((a, e) => a + num(e.amount), 0),
+      pendingTotal: pending.reduce((a, e) => a + num(e.amount), 0),
+      approvedCount: approved.length,
+      pendingCount: pending.length,
+    }
+  }, [expenseRows])
 
   const payInOutRows = useMemo(() => {
-    if (Array.isArray(dayPayInOuts)) return dayPayInOuts
-    return (state.payInOuts || []).filter(p => String(p.date) === String(selectedDate))
+    const rows = Array.isArray(dayPayInOuts)
+      ? dayPayInOuts
+      : (state.payInOuts || []).filter(p => String(p.date) === String(selectedDate))
+    return [...rows]
+      .filter(p => String(p.date) === String(selectedDate))
+      .sort((a, b) => String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || '')))
   }, [dayPayInOuts, state.payInOuts, selectedDate])
 
   const payInOutAnalysis = useMemo(() => {
@@ -497,37 +493,47 @@ export default function Dashboard() {
       if (String(p.type || '').toUpperCase() === 'IN') payIn += amt
       else payOut += amt
     })
-    return {
-      payIn,
-      payOut,
-      net: payIn - payOut,
-      count: payInOutRows.length,
-      rows: [...payInOutRows].sort((a, b) => String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || ''))),
-    }
+    return { payIn, payOut, net: payIn - payOut, rows: payInOutRows, count: payInOutRows.length }
   }, [payInOutRows])
 
-  const expenseAnalysis = useMemo(() => {
-    const dayExp = Array.isArray(dayExpenses)
-      ? dayExpenses
-      : (state.expenses || []).filter(e => String(e.date) === String(selectedDate))
-    const isApproved = (e) => String(e?.status || '').toLowerCase() === 'approved'
-    const approvedRows = dayExp.filter(isApproved)
-    const pendingRows = dayExp.filter(e => !isApproved(e))
-    const approved = approvedRows.reduce((a, e) => a + num(e.amount), 0)
-    const pending = pendingRows.reduce((a, e) => a + num(e.amount), 0)
-    const booked = approved + pending
-    const paid = payInOutRows
-      .filter(p => String(p.type || '').toUpperCase() === 'OUT')
-      .reduce((a, p) => a + num(p.amount), 0)
-    return {
-      booked,
-      paid,
-      approved,
-      pending,
-      approvedCount: approvedRows.length,
-      pendingCount: pendingRows.length,
-    }
-  }, [dayExpenses, state.expenses, payInOutRows, selectedDate])
+  const paymentRows = useMemo(() => {
+    const buckets = { bank: 0, cash: 0, card: 0, foodpanda: 0, staff: 0 }
+    daySales.forEach(s => {
+      const isFp = (() => {
+        const t = String(s.orderType || '').trim().toLowerCase()
+        return t === 'foodpanda' || t === 'food panda' || t === 'drive-thru' || t === 'drivethru'
+          || paymentBucket(s) === 'foodpanda'
+      })()
+      if (isFp) {
+        buckets.foodpanda += num(s.total)
+        return
+      }
+      const pays = Array.isArray(s.payments) ? s.payments.filter(p => Number(p?.amount || 0) > 0) : []
+      if (pays.length > 1 || String(s.paymentMethod || '').toLowerCase() === 'split') {
+        buckets.cash += saleTenderAmt(s, 'cash')
+        buckets.card += saleTenderAmt(s, 'card')
+        buckets.bank += saleTenderAmt(s, ['bank', 'online'])
+        buckets.foodpanda += saleTenderAmt(s, ['foodpanda', 'food_panda', 'food panda'])
+        buckets.staff += saleTenderAmt(s, 'staff')
+        return
+      }
+      const pm = String(s.paymentMethod || 'cash').toLowerCase()
+      if (pm === 'staff') {
+        buckets.staff += num(s.total)
+        return
+      }
+      const b = paymentBucket(s)
+      if (!b || b === 'split') return
+      if (buckets[b] != null) buckets[b] += num(s.total)
+    })
+    return [
+      { type: 'Cash', amount: buckets.cash },
+      { type: 'Card', amount: buckets.card },
+      { type: 'Bank', amount: buckets.bank },
+      { type: 'Foodpanda', amount: buckets.foodpanda },
+      { type: 'Staff Food', amount: buckets.staff },
+    ]
+  }, [daySales])
 
   const authHeaders = useMemo(
     () => ({ ...(token ? { Authorization: `Bearer ${token}` } : {}) }),
@@ -656,15 +662,16 @@ export default function Dashboard() {
         to: selectedDate,
         limit: '200',
       })
-      const [salesRes, recallsRes, heldsRes, voidsRes, attRes, bookingsRes, expensesRes, payIoRes] = await Promise.all([
+      const [salesRes, recallsRes, heldsRes, attRes, bookingsRes, expensesRes, payIoRes, advancesRes, purchasesRes] = await Promise.all([
         fetch(`${API}/api/sales?from=${selectedDate}&to=${selectedDate}`, { headers: authHeaders, cache: 'no-store' }),
         fetch(`${API}/api/recalls`, { headers: authHeaders, cache: 'no-store' }),
         fetch(`${API}/api/helds`, { headers: authHeaders, cache: 'no-store' }),
-        fetch(`${API}/api/voids?from=${selectedDate}&to=${selectedDate}&limit=500`, { headers: authHeaders, cache: 'no-store' }),
         fetch(`${API}/api/attendance?date=${encodeURIComponent(selectedDate)}`, { headers: authHeaders, cache: 'no-store' }),
         fetch(`${API}/api/advance-bookings`, { headers: authHeaders, cache: 'no-store' }),
         fetch(`${API}/api/expenses?${expenseParams}`, { headers: authHeaders, cache: 'no-store' }),
         fetch(`${API}/api/pay-in-outs?${payIoParams}`, { headers: authHeaders, cache: 'no-store' }),
+        fetch(`${API}/api/staff-advances?month=${encodeURIComponent(month)}&type=issue`, { headers: authHeaders, cache: 'no-store' }),
+        fetch(`${API}/api/staff-purchases?date=${encodeURIComponent(selectedDate)}`, { headers: authHeaders, cache: 'no-store' }),
       ])
 
       const patch = {}
@@ -685,12 +692,6 @@ export default function Dashboard() {
         if (Array.isArray(data)) patch.helds = data.map(h => ({ ...h, id: h.id || h._id }))
       }
       if (Object.keys(patch).length) dispatch({ type: 'HYDRATE', payload: patch })
-
-      if (voidsRes.ok) {
-        const data = await voidsRes.json()
-        const list = Array.isArray(data?.rows) ? data.rows : Array.isArray(data) ? data : []
-        setVoidRows(list)
-      } else setVoidRows([])
 
       if (attRes.ok) {
         const docs = await attRes.json()
@@ -714,7 +715,11 @@ export default function Dashboard() {
       if (expensesRes.ok) {
         const data = await expensesRes.json()
         const rows = Array.isArray(data?.rows) ? data.rows : Array.isArray(data) ? data : []
-        setDayExpenses(rows.map(x => ({ ...x, id: x.id || x._id })))
+        setDayExpenses(
+          rows
+            .map(x => ({ ...x, id: x.id || x._id }))
+            .filter(e => String(e.date) === String(selectedDate)),
+        )
       } else {
         setDayExpenses([])
       }
@@ -730,6 +735,30 @@ export default function Dashboard() {
         setDayPayInOuts([])
       }
 
+      if (advancesRes.ok) {
+        const data = await advancesRes.json()
+        const rows = Array.isArray(data) ? data : []
+        setDayStaffAdvances(
+          rows
+            .map(x => ({ ...x, id: x.id || x._id }))
+            .filter(a => String(a.date || '') === String(selectedDate)),
+        )
+      } else {
+        setDayStaffAdvances([])
+      }
+
+      if (purchasesRes.ok) {
+        const data = await purchasesRes.json()
+        const rows = Array.isArray(data) ? data : []
+        setDayStaffPurchases(
+          rows
+            .map(x => ({ ...x, id: x.id || x._id }))
+            .filter(p => String(p.date || '') === String(selectedDate)),
+        )
+      } else {
+        setDayStaffPurchases([])
+      }
+
       if (!quiet) toast.success('Dashboard refreshed')
     } catch {
       toast.error('Refresh failed')
@@ -742,6 +771,8 @@ export default function Dashboard() {
     setDaySalesOverride(null)
     setDayExpenses(null)
     setDayPayInOuts(null)
+    setDayStaffAdvances(null)
+    setDayStaffPurchases(null)
     refreshData({ quiet: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate])
@@ -756,11 +787,7 @@ export default function Dashboard() {
       customers: customerStats,
       salesSummary,
       timeBuckets: timeBuckets.rows,
-      posStats,
       paymentRows,
-      billAnalysis,
-      expenseAnalysis,
-      payInOutAnalysis,
       hrRows,
       hrAttendanceRows: hrAttendanceTable.rows,
       hrStats: hrAttendanceTable.stats,
@@ -774,11 +801,7 @@ export default function Dashboard() {
       customerStats,
       salesSummary,
       timeBuckets.rows,
-      posStats,
       paymentRows,
-      billAnalysis,
-      expenseAnalysis,
-      payInOutAnalysis,
       hrRows,
       hrAttendanceTable,
     ]
@@ -798,85 +821,37 @@ export default function Dashboard() {
         ]) +
         reportSec('Sales') +
         reportTable({
-          headers: ['Branch', 'Transactions', 'Sale', 'Discount', 'Charges', 'Total', 'Paid', 'Bill Size', 'Expense'],
-          rows: [
-            [
-              p.companyName,
-              String(p.salesSummary.transactions),
-              fmt(p.salesSummary.sale),
-              fmt(p.salesSummary.discount),
-              fmt(p.salesSummary.charges),
-              fmt(p.salesSummary.total),
-              fmt(p.salesSummary.paid),
-              fmt(p.salesSummary.billSize),
-              fmt(p.salesSummary.expense),
-            ],
-          ],
+          headers: ['Opening', 'Cash', 'Card', 'Bank', 'Foodpanda', 'Staff food'],
+          rows: [[
+            fmt(p.salesSummary.openingCash),
+            fmt(p.salesSummary.cashSales),
+            fmt(p.salesSummary.cardSales),
+            fmt(p.salesSummary.bankSales),
+            fmt(p.salesSummary.foodpandaSales),
+            fmt(p.salesSummary.staffFood),
+          ]],
         }) +
-        reportSec('Tender & cash utilization') +
         reportTable({
-          headers: [
-            'Cash', 'Card', 'Bank', 'Foodpanda',
-            'Opening', 'Pay In', 'Tips', 'Delivery', 'Cash exp.', 'Pay Out', 'Expected cash',
-          ],
-          rows: [
-            [
-              fmt(p.salesSummary.cashSales),
-              fmt(p.salesSummary.cardSales),
-              fmt(p.salesSummary.bankSales),
-              fmt(p.salesSummary.foodpandaSales),
-              fmt(p.salesSummary.openingCash),
-              fmt(p.salesSummary.payIn),
-              fmt(p.salesSummary.tips),
-              fmt(p.salesSummary.deliveryCharges),
-              fmt(p.salesSummary.cashExpenses),
-              fmt(p.salesSummary.payOut),
-              fmt(p.salesSummary.expectedCash),
-            ],
-          ],
+          headers: ['Staff advances', 'Delivery', 'Tips', 'Pay In', 'Pay Out', 'Expense cash', 'Net sales'],
+          rows: [[
+            fmt(p.salesSummary.staffAdvances),
+            fmt(p.salesSummary.deliveryCharges),
+            fmt(p.salesSummary.tips),
+            fmt(p.salesSummary.payIn),
+            fmt(p.salesSummary.payOut),
+            fmt(p.salesSummary.cashExpenses),
+            fmt(p.salesSummary.netSales),
+          ]],
         }) +
         reportSec('Time analysis') +
         reportTable({
           headers: ['Minutes', 'Invoice count'],
           rows: p.timeBuckets.map(r => [r.label, String(r.count)]),
         }) +
-        reportSec('POS stats') +
-        reportSummary([
-          { label: 'Sale', amount: fmt(p.posStats.sale) },
-          { label: 'Settled', amount: fmt(p.posStats.settled) },
-          { label: 'Discount', amount: fmt(p.posStats.discount) },
-          { label: 'Void', amount: fmt(p.posStats.void) },
-        ]) +
         reportSec('Payment analysis') +
         reportTable({
           headers: ['Payment type', 'Amount'],
           rows: p.paymentRows.map(r => [r.type, fmt(r.amount)]),
-        }) +
-        reportSec('Bill & expense') +
-        reportSummary([
-          { label: 'Bill booked', amount: fmt(p.billAnalysis.billBooked) },
-          { label: 'Bill paid', amount: fmt(p.billAnalysis.billPaid) },
-          { label: 'Total payable', amount: fmt(p.billAnalysis.totalPayable) },
-          { label: 'Expense total', amount: fmt(p.expenseAnalysis.booked) },
-          { label: `Approved (${p.expenseAnalysis.approvedCount || 0})`, amount: fmt(p.expenseAnalysis.approved) },
-          { label: `Unapproved (${p.expenseAnalysis.pendingCount || 0})`, amount: fmt(p.expenseAnalysis.pending) },
-          { label: 'Expense paid (pay-out)', amount: fmt(p.expenseAnalysis.paid) },
-        ]) +
-        reportSec(`Pay In / Out (${p.payInOutAnalysis.count})`) +
-        reportSummary([
-          { label: 'Pay In', amount: fmt(p.payInOutAnalysis.payIn) },
-          { label: 'Pay Out', amount: fmt(p.payInOutAnalysis.payOut) },
-          { label: 'Net', amount: fmt(p.payInOutAnalysis.net) },
-        ]) +
-        reportTable({
-          headers: ['Type', 'Category', 'Amount', 'Note'],
-          rows: (p.payInOutAnalysis.rows || []).map(r => [
-            String(r.type || ''),
-            String(r.category || '—'),
-            fmt(r.amount),
-            String(r.note || ''),
-          ]),
-          emptyText: 'No pay in/out for this date',
         }) +
         reportSec('HR information — by designation') +
         reportTable({
@@ -941,25 +916,21 @@ export default function Dashboard() {
         ['KPI', 'Total Orders', p.totalOrders].map(v => `"${v}"`).join(','),
         ['KPI', 'Completed', p.completedCount].map(v => `"${v}"`).join(','),
         ['KPI', 'Pending', p.pendingCount].map(v => `"${v}"`).join(','),
-        ['Sales', 'Branch', p.companyName].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','),
-        ['Sales', 'Transactions', p.salesSummary.transactions].map(v => `"${v}"`).join(','),
-        ['Sales', 'Sale', p.salesSummary.sale].map(v => `"${v}"`).join(','),
-        ['Sales', 'Total', p.salesSummary.total].map(v => `"${v}"`).join(','),
-        ['CashUtil', 'Cash sales', p.salesSummary.cashSales].map(v => `"${v}"`).join(','),
-        ['CashUtil', 'Card sales', p.salesSummary.cardSales].map(v => `"${v}"`).join(','),
-        ['CashUtil', 'Bank sales', p.salesSummary.bankSales].map(v => `"${v}"`).join(','),
-        ['CashUtil', 'Foodpanda', p.salesSummary.foodpandaSales].map(v => `"${v}"`).join(','),
-        ['CashUtil', 'Waiter tips', p.salesSummary.tips].map(v => `"${v}"`).join(','),
-        ['CashUtil', 'Delivery', p.salesSummary.deliveryCharges].map(v => `"${v}"`).join(','),
-        ['CashUtil', 'Cash expenses', p.salesSummary.cashExpenses].map(v => `"${v}"`).join(','),
-        ['CashUtil', 'Expected cash', p.salesSummary.expectedCash].map(v => `"${v}"`).join(','),
+        ['Sales', 'Total sales', p.salesSummary.total].map(v => `"${v}"`).join(','),
+        ['Sales', 'Opening cash', p.salesSummary.openingCash].map(v => `"${v}"`).join(','),
+        ['Sales', 'Cash sales', p.salesSummary.cashSales].map(v => `"${v}"`).join(','),
+        ['Sales', 'Card sales', p.salesSummary.cardSales].map(v => `"${v}"`).join(','),
+        ['Sales', 'Bank sales', p.salesSummary.bankSales].map(v => `"${v}"`).join(','),
+        ['Sales', 'Foodpanda', p.salesSummary.foodpandaSales].map(v => `"${v}"`).join(','),
+        ['Sales', 'Staff food', p.salesSummary.staffFood].map(v => `"${v}"`).join(','),
+        ['Sales', 'Staff advances', p.salesSummary.staffAdvances].map(v => `"${v}"`).join(','),
+        ['Sales', 'Delivery', p.salesSummary.deliveryCharges].map(v => `"${v}"`).join(','),
+        ['Sales', 'Tips', p.salesSummary.tips].map(v => `"${v}"`).join(','),
+        ['Sales', 'Pay In', p.salesSummary.payIn].map(v => `"${v}"`).join(','),
+        ['Sales', 'Pay Out', p.salesSummary.payOut].map(v => `"${v}"`).join(','),
+        ['Sales', 'Expense cash', p.salesSummary.cashExpenses].map(v => `"${v}"`).join(','),
+        ['Sales', 'Net sales', p.salesSummary.netSales].map(v => `"${v}"`).join(','),
         ...p.paymentRows.map(r => ['Payment', r.type, r.amount].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
-        ['PayInOut', 'Pay In', p.payInOutAnalysis.payIn].map(v => `"${v}"`).join(','),
-        ['PayInOut', 'Pay Out', p.payInOutAnalysis.payOut].map(v => `"${v}"`).join(','),
-        ['PayInOut', 'Net', p.payInOutAnalysis.net].map(v => `"${v}"`).join(','),
-        ...(p.payInOutAnalysis.rows || []).map(r =>
-          ['PayInOutRow', r.type, r.category || '', r.amount, r.note || ''].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')
-        ),
         ...p.hrRows.map(r => ['HR', r.designation, r.present].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
         ...(p.hrAttendanceRows || []).map(r => ['Attendance', r.staffName, r.status, r.checkIn || '', r.checkOut || '', r.lateMinutes || 0, r.earlyOutMinutes || 0].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
       ]
@@ -978,18 +949,26 @@ export default function Dashboard() {
 
   const activeSlice = timeBuckets.pieData[pieIndex] || timeBuckets.pieData[0]
 
+  const dayCloseForDate = useMemo(() => {
+    const rows = Array.isArray(state.dayCloses) ? state.dayCloses : []
+    return rows.find(d => String(d?.date || '') === String(selectedDate)) || null
+  }, [state.dayCloses, selectedDate])
+
+  const meterReadings = useMemo(() => {
+    const water = dayCloseForDate?.waterMeterReading
+    const electricity = dayCloseForDate?.electricityMeterReading
+    return {
+      water: water != null && water !== '' ? Number(water) : null,
+      electricity: electricity != null && electricity !== '' ? Number(electricity) : null,
+      closed: Boolean(dayCloseForDate),
+    }
+  }, [dayCloseForDate])
+
   const topCards = [
     { title: 'Total Orders', value: String(totalOrders), icon: ShoppingCart, iconColor: 'bg-blue-500' },
     { title: 'Completed', value: String(completedCount), icon: CheckCircle2, iconColor: 'bg-emerald-500' },
     { title: 'Pending', value: String(pendingCount), icon: Clock, iconColor: 'bg-amber-500' },
     { title: 'Sale Total', value: `PKR ${fmt(salesSummary.total)}`, icon: Wallet, iconColor: 'bg-indigo-500' },
-  ]
-
-  const customerCards = [
-    { title: 'New Customers', value: String(customerStats.newCount), icon: UserPlus, iconColor: 'bg-sky-500' },
-    { title: 'Returning Customers', value: String(customerStats.oldCount), icon: Users, iconColor: 'bg-blue-600' },
-    { title: 'Transactions', value: String(salesSummary.transactions), icon: BarChart3, iconColor: 'bg-violet-500' },
-    { title: 'Bill Size', value: `PKR ${fmt(salesSummary.billSize)}`, icon: Banknote, iconColor: 'bg-teal-500' },
   ]
 
   const heroBtn =
@@ -1039,41 +1018,82 @@ export default function Dashboard() {
         ))}
       </div>
 
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          title="Water Meter"
+          value={meterReadings.water != null ? meterReadings.water.toLocaleString() : (meterReadings.closed ? '—' : 'Not closed')}
+          icon={Droplets}
+          iconColor="bg-sky-500"
+        />
+        <StatCard
+          title="Electricity Meter"
+          value={meterReadings.electricity != null ? meterReadings.electricity.toLocaleString() : (meterReadings.closed ? '—' : 'Not closed')}
+          icon={Zap}
+          iconColor="bg-amber-500"
+        />
+        <StatCard
+          title="New Customers"
+          value={String(customerStats.newCount)}
+          icon={UserPlus}
+          iconColor="bg-emerald-500"
+        />
+        <StatCard
+          title="Customers"
+          value={String(customerStats.oldCount)}
+          icon={Users}
+          iconColor="bg-blue-600"
+        />
+      </div>
+      {!meterReadings.closed && (
+        <div className="text-sm text-[var(--color-text-muted)] -mt-2">
+          Meter readings are entered on{' '}
+          <Link to="/sales/day-close" className="font-semibold text-sky-600 dark:text-sky-400 hover:underline">
+            Day Closing
+          </Link>{' '}
+          before you close the day.
+        </div>
+      )}
+
       <Panel title={`Current Orders (${currentOrders.length})`} icon={Clock}>
         <div className="overflow-x-auto">
-          <table className="tbl">
+          <table className="dash-tbl">
             <thead>
               <tr>
-                {['Time', 'Token', 'Type', 'Table', 'Waiter', 'Customer', 'Status', 'Amount'].map(h => (
-                  <th key={h} className={h === 'Amount' ? 'text-right' : ''}>{h}</th>
-                ))}
+                <th className="col-center">Time</th>
+                <th>Token</th>
+                <th>Type</th>
+                <th className="col-center">Table</th>
+                <th>Waiter</th>
+                <th>Customer</th>
+                <th className="col-center">Status</th>
+                <th className="col-num">Amount</th>
               </tr>
             </thead>
             <tbody>
               {currentOrders.map(o => (
                 <tr key={`${o.kind}-${o.id}`}>
-                  <td className="whitespace-nowrap text-xs">
+                  <td className="col-center text-xs">
                     {o.createdAt ? format(new Date(o.createdAt), 'h:mm a') : '—'}
                     {o.date && o.date !== selectedDate ? (
-                      <span className="ml-1 text-[var(--color-text-muted)]">({o.date})</span>
+                      <div className="text-[var(--color-text-muted)]">({o.date})</div>
                     ) : null}
                   </td>
                   <td className="font-semibold text-blue-600 dark:text-blue-400">{o.tokenNo || '—'}</td>
-                  <td>{o.orderType || '—'}</td>
-                  <td>{o.tableNo || '—'}</td>
-                  <td>{o.waiterName || '—'}</td>
-                  <td className="max-w-[10rem] truncate">{o.customer || '—'}</td>
-                  <td>
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${ORDER_STATUS_CHIP[o.status] || ORDER_STATUS_CHIP.ordered}`}>
+                  <td className="col-wrap">{o.orderType || '—'}</td>
+                  <td className="col-center">{o.tableNo || '—'}</td>
+                  <td className="col-wrap">{o.waiterName || '—'}</td>
+                  <td className="col-wrap">{o.customer || '—'}</td>
+                  <td className="col-center">
+                    <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold ${ORDER_STATUS_CHIP[o.status] || ORDER_STATUS_CHIP.ordered}`}>
                       {ORDER_STATUS_LABEL[o.status] || o.status || 'Ordered'}
                     </span>
                   </td>
-                  <td className="text-right font-semibold">{fmt(o.total)}</td>
+                  <td className="col-num font-semibold">{fmtMoney(o.total)}</td>
                 </tr>
               ))}
               {currentOrders.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="text-center text-[var(--color-text-muted)] py-8">
+                  <td colSpan={8} className="col-center text-[var(--color-text-muted)] py-8">
                     No open recalls or in-process orders
                   </td>
                 </tr>
@@ -1083,99 +1103,281 @@ export default function Dashboard() {
         </div>
       </Panel>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {customerCards.map(card => (
-          <StatCard key={card.title} {...card} />
-        ))}
-      </div>
-
       <Panel title="Sales" icon={BarChart3}>
-        <div className="overflow-x-auto">
-          <table className="tbl">
-            <thead>
-              <tr>
-                {['Branch', 'Transactions', 'Sale', 'Discount', 'Charges', 'Tax Inclusive', 'Tax Exclusive', 'Total', 'Paid Amount', 'Bill Size', 'Expense'].map(h => (
-                  <th key={h} className="whitespace-nowrap">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="font-medium">{companyName}</td>
-                <td>{salesSummary.transactions}</td>
-                <td>{fmt(salesSummary.sale)}</td>
-                <td>{fmt(salesSummary.discount)}</td>
-                <td>{fmt(salesSummary.charges)}</td>
-                <td>{fmt(salesSummary.taxIn)}</td>
-                <td>{fmt(salesSummary.taxEx)}</td>
-                <td className="font-semibold">{fmt(salesSummary.total)}</td>
-                <td>{fmt(salesSummary.paid)}</td>
-                <td>{fmt(salesSummary.billSize)}</td>
-                <td>{fmt(salesSummary.expense)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div className="mt-4 overflow-x-auto">
-          <div className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-            Tender &amp; cash utilization (expected drawer)
+        <div className="space-y-4">
+          <div className="overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  {['Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'].map(h => (
+                    <th key={h} className="col-center">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="col-center col-num">{fmtMoney(salesSummary.openingCash)}</td>
+                  <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.cashSales)}</td>
+                  <td className="col-center col-num">{fmtMoney(salesSummary.cardSales)}</td>
+                  <td className="col-center col-num">{fmtMoney(salesSummary.bankSales)}</td>
+                  <td className="col-center col-num">{fmtMoney(salesSummary.foodpandaSales)}</td>
+                  <td className="col-center col-num text-violet-600 dark:text-violet-400">{fmtMoney(salesSummary.staffFood)}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <table className="tbl">
-            <thead>
-              <tr>
-                {[
-                  'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda',
-                  'Opening', 'Pay In', 'Waiter tips', 'Delivery', 'Cash expenses', 'Pay Out',
-                  'Expected cash',
-                ].map(h => (
-                  <th key={h} className="whitespace-nowrap">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="font-semibold text-emerald-700 dark:text-emerald-400">{fmt(salesSummary.cashSales)}</td>
-                <td>{fmt(salesSummary.cardSales)}</td>
-                <td>{fmt(salesSummary.bankSales)}</td>
-                <td>{fmt(salesSummary.foodpandaSales)}</td>
-                <td>{fmt(salesSummary.openingCash)}</td>
-                <td>{fmt(salesSummary.payIn)}</td>
-                <td className="text-rose-600 dark:text-rose-400">{fmt(salesSummary.tips)}</td>
-                <td className="text-orange-600 dark:text-orange-400">{fmt(salesSummary.deliveryCharges)}</td>
-                <td className="text-amber-600 dark:text-amber-400">{fmt(salesSummary.cashExpenses)}</td>
-                <td>{fmt(salesSummary.payOut)}</td>
-                <td className="font-bold text-blue-700 dark:text-blue-300">{fmt(salesSummary.expectedCash)}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p className="mt-2 text-xs text-[var(--color-text-muted)]">
-            Expected cash = opening + cash sales + pay in − tips − delivery − cash expenses − pay out.
-            Tips and delivery are cash taken from drawer for waiters / riders (not bank expenses).
+          <div className="overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  {['Staff advances', 'Delivery', 'Tips', 'Pay In', 'Pay Out', 'Expense cash', 'Net sales'].map(h => (
+                    <th key={h} className="col-center">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="col-center col-num text-fuchsia-600 dark:text-fuchsia-400">{fmtMoney(salesSummary.staffAdvances)}</td>
+                  <td className="col-center col-num text-orange-600 dark:text-orange-400">{fmtMoney(salesSummary.deliveryCharges)}</td>
+                  <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.tips)}</td>
+                  <td className="col-center col-num text-emerald-600 dark:text-emerald-400">{fmtMoney(salesSummary.payIn)}</td>
+                  <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.payOut)}</td>
+                  <td className="col-center col-num text-amber-600 dark:text-amber-400">{fmtMoney(salesSummary.cashExpenses)}</td>
+                  <td className="col-center col-num font-bold text-blue-700 dark:text-blue-300">{fmtMoney(salesSummary.netSales)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-[var(--color-text-muted)]">
+            Expense cash is for the selected date only. Net sales = total sales − pay out − cash expense − delivery − tips − staff advances − staff food.
           </p>
         </div>
       </Panel>
 
+      <div className="space-y-4">
+        <Panel title={`Staff Advances · ${selectedDate}`} icon={HandCoins}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm text-[var(--color-text-muted)]">
+              Issued <span className="font-bold text-fuchsia-600 dark:text-fuchsia-400">{fmtMoney(staffAdvanceTotal)}</span>
+              <span className="mx-1">·</span>{staffAdvanceRows.length} record{staffAdvanceRows.length === 1 ? '' : 's'}
+            </div>
+            <Link to="/staff/advances" className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">Open Advances</Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Staff</th>
+                  <th className="col-center">Type</th>
+                  <th>Note</th>
+                  <th className="col-num">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {staffAdvanceRows.map(r => {
+                  const t = String(r.type || 'issue')
+                  const staffLabel = r.staffName || staffById.get(String(r.staffId || ''))?.name || '—'
+                  const typeLabel = t === 'payroll_deduct' ? 'Payroll' : t
+                  const isIssue = t === 'issue'
+                  return (
+                    <tr key={r.id || r._id}>
+                      <td className="whitespace-nowrap">{r.date || selectedDate}</td>
+                      <td className="col-wrap font-medium">{staffLabel}</td>
+                      <td className="col-center">
+                        <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
+                          isIssue
+                            ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                            : t === 'repay'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                              : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                        }`}>
+                          {typeLabel}
+                        </span>
+                      </td>
+                      <td className="col-wrap">{r.notes || r.note || '—'}</td>
+                      <td className={`col-num font-bold ${isIssue ? 'text-amber-600' : 'text-emerald-600'}`}>
+                        {isIssue ? '+' : '−'} {fmtMoney(r.amount)}
+                      </td>
+                    </tr>
+                  )
+                })}
+                {staffAdvanceRows.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="col-center py-8 text-[var(--color-text-muted)]">No staff advances for this date</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+
+        <Panel title={`Staff Purchases · ${selectedDate}`} icon={ShoppingBag}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm text-[var(--color-text-muted)]">
+              Total <span className="font-bold text-violet-600 dark:text-violet-400">{fmtMoney(staffPurchaseTotal)}</span>
+              <span className="mx-1">·</span>{staffPurchaseRows.length} purchase{staffPurchaseRows.length === 1 ? '' : 's'}
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  <th>Staff</th>
+                  <th>Bill</th>
+                  <th className="col-num">Amount</th>
+                  <th className="col-center">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {staffPurchaseRows.map(r => (
+                  <tr key={r.id || r._id}>
+                    <td className="col-wrap font-medium">{r.staffName || '—'}</td>
+                    <td className="col-wrap">{r.billNo || '—'}</td>
+                    <td className="col-num font-semibold text-violet-600">{fmtMoney(r.amount)}</td>
+                    <td className="col-center">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        String(r.status) === 'settled'
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                      }`}>
+                        {String(r.status || 'pending')}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                {staffPurchaseRows.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="col-center py-8 text-[var(--color-text-muted)]">No staff purchases for this date</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+
+        <Panel title={`Expenses · ${selectedDate}`} icon={Receipt}>
+          <div className="mb-3 flex flex-wrap gap-3 text-sm">
+            <span>Total <strong>{fmtMoney(expensePanel.total)}</strong></span>
+            <span className="text-amber-600">Cash {fmtMoney(expensePanel.cash)}</span>
+            <span className="text-blue-600">Bank {fmtMoney(expensePanel.bank)}</span>
+            <span className="text-emerald-600">Approved ({expensePanel.approvedCount}) {fmtMoney(expensePanel.approvedTotal)}</span>
+            <span className="text-rose-600">Pending ({expensePanel.pendingCount}) {fmtMoney(expensePanel.pendingTotal)}</span>
+            <Link to="/sales/add-expense" className="ml-auto text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">Add Expense</Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  <th>Head</th>
+                  <th className="col-center">Account</th>
+                  <th className="col-num">Amount</th>
+                  <th className="col-center">Status</th>
+                  <th>Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {expensePanel.rows.map(r => (
+                  <tr key={r.id || r._id}>
+                    <td className="col-wrap font-medium">{r.expenseHead || r.category || '—'}</td>
+                    <td className="col-center capitalize">{r.accountHead || 'cash'}</td>
+                    <td className="col-num font-semibold text-amber-600">{fmtMoney(r.amount)}</td>
+                    <td className="col-center">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        String(r.status || '').toLowerCase() === 'approved'
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                      }`}>
+                        {String(r.status || 'pending')}
+                      </span>
+                    </td>
+                    <td className="col-wrap">{r.note || r.notes || '—'}</td>
+                  </tr>
+                ))}
+                {expensePanel.rows.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="col-center py-8 text-[var(--color-text-muted)]">No expenses for this date</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+
+        <Panel title={`Pay In / Out · ${selectedDate}`} icon={ArrowLeftRight}>
+          <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+            <span className="inline-flex items-center gap-1 text-emerald-600"><ArrowDownCircle className="h-3.5 w-3.5" /> In {fmtMoney(payInOutAnalysis.payIn)}</span>
+            <span className="inline-flex items-center gap-1 text-rose-600"><ArrowUpCircle className="h-3.5 w-3.5" /> Out {fmtMoney(payInOutAnalysis.payOut)}</span>
+            <span className="inline-flex items-center gap-1 text-indigo-600"><Wallet className="h-3.5 w-3.5" /> Net {fmtMoney(payInOutAnalysis.net)}</span>
+            <Link to="/sales/pay-in-out" className="ml-auto text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">Open Pay In/Out</Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th className="col-center">Type</th>
+                  <th>Category</th>
+                  <th className="col-num">Amount</th>
+                  <th>Note</th>
+                  <th>User</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payInOutAnalysis.rows.slice(0, 20).map(r => {
+                  const isIn = String(r.type || '').toUpperCase() === 'IN'
+                  return (
+                    <tr key={r.id || r._id}>
+                      <td className="whitespace-nowrap">{recordDateTime(r)}</td>
+                      <td className="col-center">
+                        <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-bold ${
+                          isIn
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                            : 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'
+                        }`}>
+                          {isIn ? 'IN' : 'OUT'}
+                        </span>
+                      </td>
+                      <td className="col-wrap">{r.category || '—'}</td>
+                      <td className={`col-num font-semibold ${isIn ? 'text-emerald-600' : 'text-rose-600'}`}>
+                        {isIn ? '+' : '−'}{fmtMoney(r.amount)}
+                      </td>
+                      <td className="col-wrap">{r.note || '—'}</td>
+                      <td className="col-wrap">{r.userName || '—'}</td>
+                    </tr>
+                  )
+                })}
+                {payInOutAnalysis.rows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="col-center py-8 text-[var(--color-text-muted)]">No pay in/out for this date</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Time Analysis" icon={Clock}>
           <div className="overflow-x-auto mb-4">
-            <table className="tbl">
+            <table className="dash-tbl">
               <thead>
                 <tr>
                   <th>Minutes</th>
-                  <th className="text-right">Invoice Count</th>
+                  <th className="col-num">Invoice Count</th>
                 </tr>
               </thead>
               <tbody>
                 {timeBuckets.rows.map(r => (
                   <tr key={r.label}>
-                    <td>{r.label}</td>
-                    <td className="text-right">{r.count}</td>
+                    <td className="col-wrap">{r.label}</td>
+                    <td className="col-num">{fmt(r.count)}</td>
                   </tr>
                 ))}
                 <tr>
                   <td className="font-semibold">Total</td>
-                  <td className="text-right font-semibold">{timeBuckets.total}</td>
+                  <td className="col-num font-semibold">{fmt(timeBuckets.total)}</td>
                 </tr>
               </tbody>
             </table>
@@ -1219,18 +1421,18 @@ export default function Dashboard() {
 
         <Panel title="Payment Analysis" icon={Wallet}>
           <div className="overflow-x-auto">
-            <table className="tbl">
+            <table className="dash-tbl">
               <thead>
                 <tr>
                   <th>Payment Type</th>
-                  <th className="text-right">Amount</th>
+                  <th className="col-num">Amount</th>
                 </tr>
               </thead>
               <tbody>
                 {paymentRows.map(r => (
                   <tr key={r.type}>
-                    <td>{r.type}</td>
-                    <td className="text-right font-semibold">{fmt(r.amount)}</td>
+                    <td className="col-wrap">{r.type}</td>
+                    <td className="col-num font-semibold">{fmtMoney(r.amount)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1238,102 +1440,6 @@ export default function Dashboard() {
           </div>
         </Panel>
       </div>
-
-      <Panel title="POS Stats" icon={Banknote}>
-        <div className="flex flex-wrap gap-3">
-          <MiniStat icon={Banknote} title="Sale" value={posStats.sale} iconColor="bg-blue-500" />
-          <MiniStat icon={Wallet} title="Settled" value={posStats.settled} iconColor="bg-emerald-500" />
-          <MiniStat icon={Tag} title="Discount" value={posStats.discount} iconColor="bg-amber-500" />
-          <MiniStat icon={UserX} title="Void" value={posStats.void} iconColor="bg-rose-500" />
-        </div>
-      </Panel>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Bill Analysis" icon={CheckCircle2}>
-          <div className="flex flex-wrap gap-3">
-            <MiniStat icon={Banknote} title="Bill Booked" value={billAnalysis.billBooked} iconColor="bg-blue-500" />
-            <MiniStat icon={CheckCircle2} title="Bill Paid" value={billAnalysis.billPaid} iconColor="bg-emerald-500" />
-            <MiniStat icon={Wallet} title="Total Payable" value={billAnalysis.totalPayable} iconColor="bg-indigo-500" />
-          </div>
-        </Panel>
-
-        <Panel title={`Expense Analysis · ${selectedDate}`} icon={Tag}>
-          <div className="flex flex-wrap gap-3">
-            <MiniStat icon={Banknote} title="Total Expenses" value={expenseAnalysis.booked} iconColor="bg-rose-500" />
-            <MiniStat
-              icon={CheckCircle2}
-              title={`Approved (${expenseAnalysis.approvedCount})`}
-              value={expenseAnalysis.approved}
-              iconColor="bg-emerald-500"
-            />
-            <MiniStat
-              icon={Clock}
-              title={`Unapproved (${expenseAnalysis.pendingCount})`}
-              value={expenseAnalysis.pending}
-              iconColor="bg-amber-500"
-            />
-            <MiniStat icon={Wallet} title="Pay-Out" value={expenseAnalysis.paid} iconColor="bg-indigo-500" />
-          </div>
-        </Panel>
-      </div>
-
-      <Panel title={`Pay In / Out · ${selectedDate}`} icon={ArrowLeftRight}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-3 flex-1">
-            <MiniStat icon={ArrowDownCircle} title="Pay In" value={payInOutAnalysis.payIn} iconColor="bg-emerald-500" />
-            <MiniStat icon={ArrowUpCircle} title="Pay Out" value={payInOutAnalysis.payOut} iconColor="bg-rose-500" />
-            <MiniStat icon={Wallet} title="Net" value={payInOutAnalysis.net} iconColor="bg-indigo-500" />
-          </div>
-          <Link
-            to="/sales/pay-in-out"
-            className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-100"
-          >
-            <ArrowLeftRight size={16} /> Open Pay In/Out
-          </Link>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="tbl">
-            <thead>
-              <tr>
-                {['Type', 'Category', 'Amount', 'Note', 'User'].map(h => (
-                  <th key={h} className={h === 'Amount' ? 'text-right' : ''}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {payInOutAnalysis.rows.slice(0, 12).map(r => {
-                const isIn = String(r.type || '').toUpperCase() === 'IN'
-                return (
-                  <tr key={r.id || r._id}>
-                    <td>
-                      <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-bold ${
-                        isIn
-                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
-                          : 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'
-                      }`}>
-                        {isIn ? 'IN' : 'OUT'}
-                      </span>
-                    </td>
-                    <td>{r.category || '—'}</td>
-                    <td className={`text-right font-semibold ${isIn ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {fmt(r.amount)}
-                    </td>
-                    <td className="max-w-[14rem] truncate">{r.note || '—'}</td>
-                    <td>{r.userName || '—'}</td>
-                  </tr>
-                )
-              })}
-              {payInOutAnalysis.rows.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="text-center text-[var(--color-text-muted)] py-8">
-                    No pay in/out entries for this date
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
 
       <Panel title="HR Information" icon={Users}>
         <div className="space-y-4">
@@ -1364,78 +1470,71 @@ export default function Dashboard() {
               </h3>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="dash-tbl">
                 <thead>
-                  <tr className="bg-slate-100 dark:bg-slate-700/50">
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">SR No</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">Staff</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">Biometric ID</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">Position</th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">Status</th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">Check In</th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">Check Out</th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">Late Min</th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">Early Min</th>
+                  <tr>
+                    <th>Staff</th>
+                    <th className="col-center">Biometric ID</th>
+                    <th>Position</th>
+                    <th className="col-center">Status</th>
+                    <th className="col-center">Check In</th>
+                    <th className="col-center">Check Out</th>
+                    <th className="col-center">Late Min</th>
+                    <th className="col-center">Early Min</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
+                <tbody>
                   {hrAttendanceTable.rows.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
+                      <td colSpan={8} className="col-center py-10 text-[var(--color-text-muted)]">
                         No attendance records for {selectedDate}
                       </td>
                     </tr>
                   )}
-                  {hrAttendanceTable.rows.map((r, idx) => (
-                    <tr
-                      key={r.id}
-                      className={`transition-colors hover:bg-slate-50 dark:hover:bg-slate-700/30 ${
-                        idx % 2 === 0 ? 'bg-white dark:bg-slate-800' : 'bg-slate-50/50 dark:bg-slate-800/50'
-                      }`}
-                    >
-                      <td className="px-4 py-3 font-medium text-slate-500 dark:text-slate-400">{idx + 1}</td>
-                      <td className="px-4 py-3">
+                  {hrAttendanceTable.rows.map((r) => (
+                    <tr key={r.id}>
+                      <td className="col-wrap">
                         <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-blue-500 text-sm font-bold text-white">
+                          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-blue-500 text-sm font-bold text-white">
                             {String(r.staffName || '?').charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-800 dark:text-slate-200">{r.staffName}</div>
+                            <div className="font-semibold text-slate-800 dark:text-slate-200 break-words">{r.staffName}</div>
                             {r.branchName ? (
-                              <div className="text-xs font-medium text-indigo-600 dark:text-indigo-300">{r.branchName}</div>
+                              <div className="text-xs font-medium text-indigo-600 dark:text-indigo-300 break-words">{r.branchName}</div>
                             ) : null}
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="col-center">
                         <span className={`font-mono text-sm ${r.biometricId ? 'text-blue-700 dark:text-blue-300' : 'text-slate-400'}`}>
                           {r.biometricId || '—'}
                         </span>
                       </td>
-                      <td className="px-4 py-3">
-                        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-300">
-                          {r.position}
+                      <td className="col-wrap">
+                        <span className="inline-block rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-300">
+                          {r.position || '—'}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="col-center">
                         <span className={`inline-block rounded-full px-3 py-1 text-xs font-medium ${hrStatusClass(r.status)}`}>
                           {r.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-center font-medium text-slate-700 dark:text-slate-300">
+                      <td className="col-center font-medium">
                         {r.checkIn ? formatTime12(r.checkIn) : '—'}
                       </td>
-                      <td className="px-4 py-3 text-center font-medium text-slate-700 dark:text-slate-300">
+                      <td className="col-center font-medium">
                         {r.checkOut ? formatTime12(r.checkOut) : '—'}
                       </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="col-center">
                         {r.lateMinutes > 0
-                          ? <span className="font-medium text-orange-600">{r.lateMinutes}</span>
+                          ? <span className="font-medium text-orange-600">{fmt(r.lateMinutes)}</span>
                           : <span className="text-slate-400">—</span>}
                       </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="col-center">
                         {r.earlyOutMinutes > 0
-                          ? <span className="font-medium text-blue-600">{r.earlyOutMinutes}</span>
+                          ? <span className="font-medium text-blue-600">{fmt(r.earlyOutMinutes)}</span>
                           : <span className="text-slate-400">—</span>}
                       </td>
                     </tr>

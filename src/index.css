@@ -408,14 +408,73 @@ html.dark *::-webkit-scrollbar-track { background: #0f172a; }
     background: var(--color-surface-muted);
     border-bottom: 1px solid var(--color-border);
     padding: 0.7rem 0.8rem;
+    vertical-align: middle;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.3;
   }
   .tbl tbody td {
     font-weight: 600;
     border-bottom: 1px solid var(--color-border-subtle);
     padding: 0.65rem 0.8rem;
     color: var(--color-text-body);
+    vertical-align: middle;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.35;
   }
 .tbl tbody tr:hover td { background: var(--color-surface-muted); }
+
+  /* Dashboard: wrapped cells + consistent numeric/center alignment */
+  .dash-tbl { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+  .dash-tbl thead th {
+    text-align: left;
+    font-size: 0.75rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-primary);
+    background: var(--color-surface-muted);
+    border-bottom: 1px solid var(--color-border);
+    padding: 0.65rem 0.75rem;
+    vertical-align: middle;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.3;
+  }
+  .dash-tbl tbody td {
+    font-weight: 600;
+    border-bottom: 1px solid var(--color-border-subtle);
+    padding: 0.6rem 0.75rem;
+    color: var(--color-text-body);
+    vertical-align: middle;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.35;
+  }
+  .dash-tbl tbody tr:hover td { background: var(--color-surface-muted); }
+  .dash-tbl .col-num,
+  .dash-tbl th.col-num,
+  .dash-tbl td.col-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .dash-tbl .col-center,
+  .dash-tbl th.col-center,
+  .dash-tbl td.col-center {
+    text-align: center;
+  }
+  .dash-tbl .col-wrap {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-width: 16rem;
+  }
 
   .kpi-tile {
     border-radius: 0.875rem;

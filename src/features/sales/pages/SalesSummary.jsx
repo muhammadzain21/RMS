@@ -11,7 +11,7 @@ import Pagination from '@shared/components/Pagination.jsx'
 import StatsCard from '@shared/components/StatsCard.jsx'
 import { wrapReportDoc, reportSummary, reportSec, reportTable, previewHtmlReport, downloadHtmlReport } from '@shared/utils/reportDoc.js'
 import { btnPrint, btnPdf, btnCsv, downloadCsvFile, exportDateStamp } from '@shared/utils/listReportExport.js'
-import { resolveItemCategoryName, findCategoryByName, getCategoryPackagePrice, categoryKeyOf } from '@features/sales/utils/cartUtils.js'
+import { resolveItemCategoryName, findCategoryByName, getCategoryPackagePrice, categoryKeyOf, resolveMenuUnitPrice } from '@features/sales/utils/cartUtils.js'
 
 function fmtMoney(n) {
   const v = Number(n) || 0
@@ -23,10 +23,9 @@ function fmtPct(n) {
   return `${n.toFixed(1)}%`
 }
 
-function lineUnitPrice(it, menuItem) {
+function lineUnitPrice(it, menuItem, orderType) {
   if (typeof it?.price === 'number' && Number.isFinite(it.price)) return Number(it.price)
-  if (it?.custom?.price != null && Number.isFinite(Number(it.custom.price))) return Number(it.custom.price)
-  return Number(menuItem?.price || 0)
+  return resolveMenuUnitPrice(menuItem, orderType, it)
 }
 
 export default function SalesSummary() {
@@ -113,7 +112,7 @@ export default function SalesSummary() {
           bills: new Set(),
         }
         prevItem.qty += qty
-        prevItem.amount += lineUnitPrice(it, m) * qty
+        prevItem.amount += lineUnitPrice(it, m, sale.orderType) * qty
         prevItem.bills.add(String(sale.id || sale._id || sale.createdAt))
         items.set(itemKey, prevItem)
 
@@ -132,7 +131,7 @@ export default function SalesSummary() {
         let qty = 0
         for (const { it, m } of group.lines) {
           qty += Number(it.qty || 0)
-          if (!(pkg > 0)) amount += lineUnitPrice(it, m) * Number(it.qty || 0)
+          if (!(pkg > 0)) amount += lineUnitPrice(it, m, sale.orderType) * Number(it.qty || 0)
         }
         if (pkg > 0) {
           if (!pkgCharged.has(cKey)) {

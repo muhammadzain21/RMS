@@ -59,8 +59,10 @@ function base64ToPdfBlob(base64) {
 
 async function renderPdfWithHtml2Pdf(html) {
   const html2pdf = (await import('html2pdf.js')).default
+  const landscape = /@page\s*\{[^}]*landscape/i.test(String(html)) || /\bclass="[^"]*\blandscape\b/i.test(String(html))
+  const dense = /\bclass="[^"]*\bdense\b/i.test(String(html))
   const wrap = document.createElement('div')
-  wrap.style.cssText = 'position:fixed;left:-10000px;top:0;width:210mm;background:#fff;'
+  wrap.style.cssText = `position:fixed;left:-10000px;top:0;width:${landscape ? '297mm' : '210mm'};background:#fff;`
   wrap.innerHTML = html
   // If full document, use body contents only for html2pdf
   const bodyMatch = String(html).match(/<body[^>]*>([\s\S]*)<\/body>/i)
@@ -73,11 +75,12 @@ async function renderPdfWithHtml2Pdf(html) {
   }
   document.body.appendChild(wrap)
   try {
+    const margin = dense ? [6, 6, 6, 6] : [10, 10, 10, 10]
     const worker = html2pdf().set({
-      margin: [10, 10, 10, 10],
+      margin,
       image: { type: 'jpeg', quality: 0.95 },
       html2canvas: { scale: 2, useCORS: true, logging: false },
-      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: landscape ? 'landscape' : 'portrait' },
       pagebreak: { mode: ['css', 'legacy'] },
     }).from(wrap)
     const blob = await worker.outputPdf('blob')
@@ -224,10 +227,39 @@ export async function downloadHtmlReport(html, fileName) {
   return true
 }
 
-export function reportCss(accent = '#1e3a8a') {
+export function reportCss(accent = '#1e3a8a', { landscape = false, dense = false } = {}) {
+  const page = landscape
+    ? '@page{size:A4 landscape;margin:8mm}'
+    : dense
+      ? '@page{size:A4;margin:8mm}'
+      : '@page{size:A4;margin:12mm}'
+  const denseBlock = dense ? `
+  body{font-size:8px;line-height:1.25}
+  .band{padding:8px 12px;gap:10px;border-radius:4px}
+  .band img{width:40px;height:40px;padding:2px}
+  .band .co{font-size:14px}
+  .band .tag{font-size:7px;letter-spacing:.18em;margin-top:1px}
+  .band .addr{font-size:7px;margin-top:2px}
+  .band .rpt{font-size:7px}
+  .band .rpt b{font-size:8px}
+  .title{font-size:11px;margin:8px 0 4px}
+  .meta{margin-bottom:6px;font-size:8px}
+  .meta .col div{padding:0.5px 0}
+  .meta .lbl{min-width:70px}
+  .tbl{margin-bottom:8px;table-layout:fixed;width:100%}
+  .tbl th,.tbl td{padding:1px 2px;font-size:6.5px;white-space:normal;word-break:break-word;overflow-wrap:anywhere;vertical-align:middle;line-height:1.15}
+  .tbl thead th{font-size:6px;letter-spacing:0;white-space:nowrap}
+  .tbl.compact th,.tbl.compact td{padding:1px 1.5px;font-size:6.5px}
+  .sect{font-size:9px;margin:8px 0 3px}
+  .foot-note{margin-top:6px;font-size:7px;padding-top:4px}
+  .band,.meta,.title,.sect{break-inside:avoid;page-break-inside:avoid}
+  tr{break-inside:auto;page-break-inside:auto}
+  ` : `
+  tr,.band,.meta,.title,.sect{break-inside:avoid;page-break-inside:avoid}
+  `
   return `
   :root{--acc:${accent};--bd:#94a3b8;--mut:#54677a}
-  @page{size:A4;margin:12mm}
+  ${page}
   *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#17293c;line-height:1.45;background:#fff;margin:0}
   .band{background:linear-gradient(90deg,var(--acc) 0%,#1d4ed8 55%,#312e81 100%);color:#fff;border-radius:6px;padding:14px 18px;display:flex;align-items:center;gap:14px}
@@ -248,7 +280,6 @@ export function reportCss(accent = '#1e3a8a') {
   .tbl thead th.c,.tbl td.c{text-align:center}
   .tbl td.r{text-align:right}
   .tbl tbody tr:nth-child(even) td{background:#f8fafc}
-  tr,.band,.meta,.title,.sect{break-inside:avoid;page-break-inside:avoid}
   thead{display:table-header-group}
   tfoot{display:table-footer-group}
   .sect{font-size:12px;font-weight:700;margin:12px 0 5px}
@@ -257,6 +288,7 @@ export function reportCss(accent = '#1e3a8a') {
   .foot-note{margin-top:12px;font-size:9px;color:var(--mut);border-top:1px solid #cbd5e1;padding-top:6px}
   .wm{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:-1;pointer-events:none}
   .wm img{width:340px;opacity:.05}
+  ${denseBlock}
   `
 }
 
@@ -300,10 +332,11 @@ export function reportSummary(rows = []) {
  * Generic data table. headers: strings or {t, align:'r'|'c'}; rows: arrays of
  * primitives or {v, align:'r'|'c', cls, raw}. `numbered` prepends a # column.
  */
-export function reportTable({ headers = [], rows = [], numbered = false, emptyText = 'No records', totals = null } = {}) {
+export function reportTable({ headers = [], rows = [], numbered = false, emptyText = 'No records', totals = null, colWidths = null, tableClass = '' } = {}) {
   const ths = headers.map((h) => {
     const o = typeof h === 'object' && h !== null ? h : { t: h }
-    return `<th${o.align === 'r' ? ' class="r"' : o.align === 'c' ? ' class="c"' : ''}>${escDoc(o.t ?? '')}</th>`
+    const w = o.w ? ` style="width:${escDoc(o.w)}"` : ''
+    return `<th${o.align === 'r' ? ' class="r"' : o.align === 'c' ? ' class="c"' : ''}${w}>${escDoc(o.t ?? '')}</th>`
   }).join('')
   const body = rows.map((r, i) => `<tr>${numbered ? `<td class="c">${i + 1}</td>` : ''}${(Array.isArray(r) ? r : []).map((c) => {
     const o = typeof c === 'object' && c !== null ? c : { v: c }
@@ -319,15 +352,21 @@ export function reportTable({ headers = [], rows = [], numbered = false, emptyTe
       return `<td class="r"><b>${escDoc(text)}</b></td>`
     }).join('')}</tr></tfoot>`
   }
-  return `<table class="tbl"><thead><tr>${numbered ? '<th class="c">#</th>' : ''}${ths}</tr></thead><tbody>${body || `<tr><td colspan="${colspan}" style="text-align:center;color:var(--mut);padding:12px">${escDoc(emptyText)}</td></tr>`}</tbody>${foot}</table>`
+  const widths = Array.isArray(colWidths) ? colWidths : []
+  const colgroup = widths.length
+    ? `<colgroup>${(numbered ? ['2.5%'] : []).concat(widths).map((w) => `<col style="width:${escDoc(w)}">`).join('')}</colgroup>`
+    : ''
+  const cls = ['tbl', tableClass].filter(Boolean).join(' ')
+  return `<table class="${cls}">${colgroup}<thead><tr>${numbered ? '<th class="c">#</th>' : ''}${ths}</tr></thead><tbody>${body || `<tr><td colspan="${colspan}" style="text-align:center;color:var(--mut);padding:12px">${escDoc(emptyText)}</td></tr>`}</tbody>${foot}</table>`
 }
 
 /**
  * Assemble a complete A4 letterhead document:
  * watermark + brand band + title + meta + body + foot-note.
  */
-export function wrapReportDoc({ settings = {}, title = 'Report', tagline = 'Point of Sale', reportLabel = 'Report', reportNo = '', metaLeft = [], metaRight = [], body = '', footNote = '', accent } = {}) {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escDoc(title)}</title><style>${reportCss(accent)}</style></head><body>
+export function wrapReportDoc({ settings = {}, title = 'Report', tagline = 'Point of Sale', reportLabel = 'Report', reportNo = '', metaLeft = [], metaRight = [], body = '', footNote = '', accent, landscape = false, dense = false } = {}) {
+  const bodyClass = [landscape ? 'landscape' : '', dense ? 'dense' : ''].filter(Boolean).join(' ')
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escDoc(title)}</title><style>${reportCss(accent, { landscape, dense })}</style></head><body${bodyClass ? ` class="${bodyClass}"` : ''}>
 ${reportWm(settings)}
 ${reportHdr(settings, { tagline, reportLabel, reportNo })}
 <div class="title">${escDoc(title)}</div>

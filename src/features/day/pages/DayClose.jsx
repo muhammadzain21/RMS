@@ -44,6 +44,8 @@ export default function DayClose() {
  const [handoverAmt, setHandoverAmt] = useState('')
  const [handoverTo, setHandoverTo] = useState('')
  const [leftAtCounter, setLeftAtCounter] = useState('')
+ const [waterMeterReading, setWaterMeterReading] = useState('')
+ const [electricityMeterReading, setElectricityMeterReading] = useState('')
 
  // lock if date closed
  const closedDates = useMemo(() => new Set((state.dayCloses||[]).map(d => d.date)), [state.dayCloses])
@@ -61,7 +63,18 @@ export default function DayClose() {
  return 0
  }, [state.cashOpenings, state.daybook, state.dayCloses, date])
 
+ const prevMeterClose = useMemo(() => {
+  return (state.dayCloses || [])
+   .filter(d => d.date < date)
+   .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0] || null
+ }, [state.dayCloses, date])
+
  const salesForDate = useMemo(() => (state.sales||[]).filter(s => s.date === date), [state.sales, date])
+ const isFoodpandaSale = (sale) => {
+  const t = String(sale?.orderType || '').trim().toLowerCase()
+  return t === 'foodpanda' || t === 'food panda' || t === 'drive-thru' || t === 'drivethru'
+ }
+ const saleTotal = (sale) => Number(sale?.total ?? sale?.totalAmount ?? 0)
  const tenderAmt = (sale, methods) => {
   const want = new Set((Array.isArray(methods) ? methods : [methods]).map(m => String(m).toLowerCase()))
   const pays = Array.isArray(sale?.payments) ? sale.payments : null
@@ -71,12 +84,20 @@ export default function DayClose() {
     .reduce((a, p) => a + Number(p.amount || 0), 0)
   }
   const pm = String(sale?.paymentMethod || 'cash').toLowerCase()
-  return want.has(pm) ? Number(sale.total ?? sale.totalAmount ?? 0) : 0
+  return want.has(pm) ? saleTotal(sale) : 0
  }
  // Use final charged totals; do not subtract discounts again because sale.total is already net
- const cashSales = useMemo(() => salesForDate.reduce((a, s) => a + tenderAmt(s, 'cash'), 0), [salesForDate])
+ // Foodpanda / Drive-thru tracked separately (not in drawer cash sales)
+ const cashSales = useMemo(
+  () => salesForDate.filter(s => !isFoodpandaSale(s)).reduce((a, s) => a + tenderAmt(s, 'cash'), 0),
+  [salesForDate],
+ )
  const bankSales = useMemo(() => salesForDate.reduce((a, s) => a + tenderAmt(s, ['bank', 'online']), 0), [salesForDate])
  const cardSales = useMemo(() => salesForDate.reduce((a, s) => a + tenderAmt(s, 'card'), 0), [salesForDate])
+ const foodpandaSales = useMemo(
+  () => salesForDate.filter(isFoodpandaSale).reduce((a, s) => a + saleTotal(s), 0),
+  [salesForDate],
+ )
 
  const complimentarySales = useMemo(() => salesForDate.reduce((a, s) => a + tenderAmt(s, 'complimentary'), 0), [salesForDate])
  const staffSales = useMemo(() => salesForDate.reduce((a, s) => a + tenderAmt(s, 'staff'), 0), [salesForDate])
@@ -263,6 +284,21 @@ export default function DayClose() {
  const counted = Number(countedCash)
  if (Number.isNaN(counted) || counted < 0) { toast.error('Enter a valid counted cash value'); return }
 
+ const waterVal = String(waterMeterReading).trim()
+ const elecVal = String(electricityMeterReading).trim()
+ if (waterVal === '' || elecVal === '') {
+  toast.error('Enter water and electricity meter readings before closing the day.')
+  return
+ }
+ if (Number.isNaN(Number(waterVal)) || Number(waterVal) < 0) {
+  toast.error('Enter a valid water meter reading')
+  return
+ }
+ if (Number.isNaN(Number(elecVal)) || Number(elecVal) < 0) {
+  toast.error('Enter a valid electricity meter reading')
+  return
+ }
+
  const ok = await confirm({
  title: 'Close Day?',
  message: `Close the business day for ${date}? Left at counter (PKR ${Number(leftAtCounter || 0).toLocaleString()}) will appear on Day Opening — you must click Record Opening to open the next day.`,
@@ -283,6 +319,7 @@ export default function DayClose() {
  cashSales,
  cardSales,
  onlineSales: bankSales,
+ foodpandaSales,
  complimentarySales,
  staffSales,
  returns,
@@ -293,10 +330,12 @@ export default function DayClose() {
  payOuts,
  expenses,
  expectedCash,
- countedCash: counted,
- variance,
- note,
- userName: user?.name || '',
+  countedCash: counted,
+  variance,
+  note,
+  waterMeterReading: Number(waterVal),
+  electricityMeterReading: Number(elecVal),
+  userName: user?.name || '',
  }
  try {
  const res = await fetch(`${API}/api/day-closes`, { method: 'POST', headers, body: JSON.stringify(body) })
@@ -340,6 +379,8 @@ export default function DayClose() {
  setNote('')
  setHandoverTo('')
  setLeftAtCounter('')
+ setWaterMeterReading('')
+ setElectricityMeterReading('')
  } catch (err) {
  toast.error(String(err.message || err))
  }
@@ -475,7 +516,7 @@ export default function DayClose() {
  ]) +
  reportSec(`Day Close History (${rows.length})`) +
  reportTable({
- headers: ['Date', { t: 'Opening', align: 'r' }, { t: 'Cash', align: 'r' }, { t: 'Bank', align: 'r' }, { t: 'Card', align: 'r' }, { t: 'Returns', align: 'r' }, { t: 'Handover', align: 'r' }, { t: 'Pay In', align: 'r' }, { t: 'Pay Out', align: 'r' }, { t: 'Expense cash', align: 'r' }, { t: 'Expected', align: 'r' }, { t: 'Counted', align: 'r' }, { t: 'Variance', align: 'r' }, 'User', 'Note'],
+ headers: ['Date', { t: 'Opening', align: 'r' }, { t: 'Cash', align: 'r' }, { t: 'Bank', align: 'r' }, { t: 'Card', align: 'r' }, { t: 'Foodpanda', align: 'r' }, { t: 'Returns', align: 'r' }, { t: 'Handover', align: 'r' }, { t: 'Pay In', align: 'r' }, { t: 'Pay Out', align: 'r' }, { t: 'Expense cash', align: 'r' }, { t: 'Expected', align: 'r' }, { t: 'Counted', align: 'r' }, { t: 'Variance', align: 'r' }, { t: 'Water', align: 'r' }, { t: 'Electricity', align: 'r' }, 'User', 'Note'],
  numbered: true,
  rows: rows.map(r => [
  r.date,
@@ -483,6 +524,7 @@ export default function DayClose() {
  { v: money(r.cashSales), align: 'r' },
  { v: money(r.onlineSales ?? 0), align: 'r' },
  { v: money(r.cardSales || 0), align: 'r' },
+ { v: money(r.foodpandaSales || 0), align: 'r' },
  { v: money(r.returns || 0), align: 'r' },
  { v: money(r.handovers), align: 'r' },
  { v: money(r.payIns), align: 'r' },
@@ -491,6 +533,8 @@ export default function DayClose() {
  { v: money(r.expectedCash), align: 'r' },
  { v: money(r.countedCash), align: 'r' },
  { v: money(r.variance), align: 'r', cls: Number(r.variance) < 0 ? 'neg' : Number(r.variance) > 0 ? 'pos' : '' },
+ { v: r.waterMeterReading != null ? Number(r.waterMeterReading).toLocaleString() : '-', align: 'r' },
+ { v: r.electricityMeterReading != null ? Number(r.electricityMeterReading).toLocaleString() : '-', align: 'r' },
  r.userName || '-',
  r.note || '-',
  ]),
@@ -518,11 +562,11 @@ export default function DayClose() {
  }
 
  const exportCSV = () => {
- const header = ['Date','Opening','CashSales','BankSales','CardSales','Returns','Handovers','PayIns','PayOuts','ExpenseCash','Expected','Counted','Variance','Note','User','ID']
+ const header = ['Date','Opening','CashSales','BankSales','CardSales','FoodpandaSales','Returns','Handovers','PayIns','PayOuts','ExpenseCash','Expected','Counted','Variance','WaterMeter','ElectricityMeter','Note','User','ID']
  const lines = [header.join(',')]
  rows.forEach(r => {
  lines.push([
- r.date, r.openingCash, r.cashSales, r.onlineSales ?? 0, r.cardSales||0, r.returns||0, r.handovers, r.payIns, r.payOuts, r.expenses||0, r.expectedCash, r.countedCash, r.variance, JSON.stringify(r.note||''), r.userName||'', r.id
+ r.date, r.openingCash, r.cashSales, r.onlineSales ?? 0, r.cardSales||0, r.foodpandaSales||0, r.returns||0, r.handovers, r.payIns, r.payOuts, r.expenses||0, r.expectedCash, r.countedCash, r.variance, r.waterMeterReading ?? '', r.electricityMeterReading ?? '', JSON.stringify(r.note||''), r.userName||'', r.id
  ].join(','))
  })
  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
@@ -587,6 +631,7 @@ export default function DayClose() {
  <div class="kv"><span>Cash Sales</span><span>PKR ${fmt(r.cashSales)}</span></div>
  <div class="kv"><span>Bank Sales</span><span>PKR ${fmt(r.onlineSales ?? 0)}</span></div>
  <div class="kv"><span>Card Sales</span><span>PKR ${fmt(r.cardSales || 0)}</span></div>
+ <div class="kv"><span>Foodpanda Sales</span><span>PKR ${fmt(r.foodpandaSales || 0)}</span></div>
  <div class="kv"><span>Staff Sales</span><span>PKR ${fmt(r.staffSales || 0)}</span></div>
  <div class="kv"><span>Returns</span><span>PKR ${fmt(r.returns || 0)}</span></div>
  <div class="kv"><span>${handoverLabel}</span><span>PKR ${fmt(r.handovers)}</span></div>
@@ -598,6 +643,9 @@ export default function DayClose() {
  <div class="kv bold"><span>Expected Cash</span><span>PKR ${fmt(r.expectedCash)}</span></div>
  <div class="kv"><span>Counted Cash</span><span>PKR ${fmt(r.countedCash)}</span></div>
  <div class="kv bold ${varianceNeg}"><span>Variance</span><span>PKR ${fmt(r.variance)}</span></div>
+ <div class="line"></div>
+ <div class="kv"><span>Water Meter</span><span>${r.waterMeterReading != null && r.waterMeterReading !== '' ? fmt(r.waterMeterReading) : '-'}</span></div>
+ <div class="kv"><span>Electricity Meter</span><span>${r.electricityMeterReading != null && r.electricityMeterReading !== '' ? fmt(r.electricityMeterReading) : '-'}</span></div>
  ${noteRow}
  <div class="line"></div>
  <div class="center foot">--- END OF DAY CLASS ---</div>
@@ -652,10 +700,10 @@ export default function DayClose() {
     </div>
    </div>
    <Link
-    to="/expenses/new"
+    to="/sales/add-expense"
     className="inline-flex items-center justify-center px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold hover:bg-amber-700 transition-colors"
    >
-    Open Expenses
+    Open Add Expense
    </Link>
   </div>
  </div>
@@ -669,6 +717,8 @@ export default function DayClose() {
  PKR {bankSales.toLocaleString()}
  </div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Card Sales (net)</label><div className="px-3 py-2 border rounded-lg bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-700 font-medium text-indigo-600 dark:text-indigo-400">
  PKR {cardSales.toLocaleString()}
+ </div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Foodpanda Sales (net)</label><div className="px-3 py-2 border rounded-lg bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-700 font-medium text-pink-600 dark:text-pink-400">
+ PKR {foodpandaSales.toLocaleString()}
  </div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Staff (net)</label><div className="px-3 py-2 border rounded-lg bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-700 font-medium text-violet-600 dark:text-violet-400">
  PKR {staffSales.toLocaleString()}
  </div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Returns</label><div className="px-3 py-2 border rounded-lg bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-700 font-medium text-orange-600 dark:text-orange-400">
@@ -705,7 +755,51 @@ export default function DayClose() {
  </div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Counted Cash</label><div className="relative"><span className="absolute left-3 top-2 text-gray-500 dark:text-gray-400 font-medium">PKR</span><input type="number" min="0" value={countedCash} onChange={e=>setCountedCash(e.target.value)} className="w-full pl-12 pr-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-emerald-500" placeholder="Enter counted amount" /></div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Variance</label><div className={`px-3 py-2 border rounded-lg bg-gray-50 dark:bg-gray-800 border-gray-700 font-bold ${variance !== 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
  {variance > 0 ? '+' : ''}PKR {variance.toLocaleString()}
  {variance !== 0 && <span className="ml-2 text-xs font-normal">({variance > 0 ? 'Over' : 'Short'})</span>}
- </div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Cash Handover (PKR)</label><div className="relative"><span className="absolute left-3 top-2 text-gray-500 dark:text-gray-400 font-medium">PKR</span><input type="number" min="0" value={handoverAmt} onChange={e=>setHandoverAmt(e.target.value)} className="w-full pl-12 pr-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-rose-500" placeholder="0" /></div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Handover To</label><input value={handoverTo} onChange={e=>setHandoverTo(e.target.value)} className="w-full px-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-rose-500" placeholder="Person name" /></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Left at Counter → next opening</label><div className="relative"><span className="absolute left-3 top-2 text-gray-500 dark:text-gray-400 font-medium">PKR</span><input type="number" min="0" value={leftAtCounter} onChange={e=>setLeftAtCounter(e.target.value)} className="w-full pl-12 pr-3 py-2 border-2 border-emerald-300 dark:border-emerald-700 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-emerald-500" placeholder="0" /></div></div><div className="lg:col-span-2"><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Note</label><input value={note} onChange={e=>setNote(e.target.value)} className="w-full px-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-blue-500" placeholder="Optional note about day close..." /></div> <div className="lg:col-span-4"><button disabled={isSelectedDateClosed || hasOpenRecalls || hasPendingExpenses} className="w-full px-6 py-3 rounded-xl bg-gradient-to-r from-gray-900 to-gray-800 text-white font-semibold shadow-lg hover:shadow-xl transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed dark:from-white dark:to-gray-200 dark:text-gray-900">
+ </div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Cash Handover (PKR)</label><div className="relative"><span className="absolute left-3 top-2 text-gray-500 dark:text-gray-400 font-medium">PKR</span><input type="number" min="0" value={handoverAmt} onChange={e=>setHandoverAmt(e.target.value)} className="w-full pl-12 pr-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-rose-500" placeholder="0" /></div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Handover To</label><input value={handoverTo} onChange={e=>setHandoverTo(e.target.value)} className="w-full px-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-rose-500" placeholder="Person name" /></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Left at Counter → next opening</label><div className="relative"><span className="absolute left-3 top-2 text-gray-500 dark:text-gray-400 font-medium">PKR</span><input type="number" min="0" value={leftAtCounter} onChange={e=>setLeftAtCounter(e.target.value)} className="w-full pl-12 pr-3 py-2 border-2 border-emerald-300 dark:border-emerald-700 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-emerald-500" placeholder="0" /></div></div>
+ <div className="lg:col-span-4 rounded-xl border-2 border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-900/20 p-4">
+  <div className="mb-3">
+   <div className="text-sm font-semibold text-sky-900 dark:text-sky-100">Meter readings (required before close)</div>
+   <div className="text-xs text-sky-800/80 dark:text-sky-200/80 mt-0.5">
+    Enter today’s water and electricity meter readings here. They are saved with the day close and shown on the Dashboard.
+    {prevMeterClose ? (
+     <span className="block mt-1">
+      Last recorded ({prevMeterClose.date}): Water {prevMeterClose.waterMeterReading != null ? Number(prevMeterClose.waterMeterReading).toLocaleString() : '—'}
+      {' · '}
+      Electricity {prevMeterClose.electricityMeterReading != null ? Number(prevMeterClose.electricityMeterReading).toLocaleString() : '—'}
+     </span>
+    ) : null}
+   </div>
+  </div>
+  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   <div>
+    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Water Meter Reading</label>
+    <input
+     type="number"
+     min="0"
+     step="any"
+     required
+     value={waterMeterReading}
+     onChange={e => setWaterMeterReading(e.target.value)}
+     className="w-full px-3 py-2 border-2 border-sky-300 dark:border-sky-700 rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-sky-500"
+     placeholder="e.g. 12450"
+    />
+   </div>
+   <div>
+    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Electricity Meter Reading</label>
+    <input
+     type="number"
+     min="0"
+     step="any"
+     required
+     value={electricityMeterReading}
+     onChange={e => setElectricityMeterReading(e.target.value)}
+     className="w-full px-3 py-2 border-2 border-amber-300 dark:border-amber-700 rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-amber-500"
+     placeholder="e.g. 98765"
+    />
+   </div>
+  </div>
+ </div>
+ <div className="lg:col-span-2"><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Note</label><input value={note} onChange={e=>setNote(e.target.value)} className="w-full px-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-blue-500" placeholder="Optional note about day close..." /></div> <div className="lg:col-span-4"><button disabled={isSelectedDateClosed || hasOpenRecalls || hasPendingExpenses} className="w-full px-6 py-3 rounded-xl bg-gradient-to-r from-gray-900 to-gray-800 text-white font-semibold shadow-lg hover:shadow-xl transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed dark:from-white dark:to-gray-200 dark:text-gray-900">
  {isSelectedDateClosed
   ? 'Day Already Closed'
   : hasOpenRecalls
@@ -715,11 +809,11 @@ export default function DayClose() {
       : 'Close Day'}
  </button></div></form></div><div className="p-6 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900"><div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-4"><h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100">Day Close History</h2><div className="flex flex-wrap items-center gap-4 mb-4"><div className="flex-shrink-0"><DatePicker label="From" value={from} onChange={v=>setFrom(v)} /></div><div className="flex-shrink-0"><DatePicker label="To" value={to} onChange={v=>setTo(v)} /></div><div className="flex-1 min-w-0 basis-full sm:basis-auto"><label className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 tracking-wide">Search</label><input placeholder="Date, note, user..." value={search} onChange={e=>{ setSearch(e.target.value); setPage(1) }} className="mt-1 w-full px-3 py-2 border-2 border-indigo-200 dark:border-indigo-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500 transition-all" /></div><div className="flex gap-3 flex-shrink-0"><button onClick={openPrintPreview} className="ui-btn ui-btn-print">Print</button><button onClick={exportCSV} className="ui-btn ui-btn-csv">CSV</button><button onClick={exportPDF} className="ui-btn ui-btn-pdf">PDF</button></div>
  {loading && <div className="text-xs text-gray-500"> Loading...</div>}
- </div></div><div className="overflow-x-auto border-2 border-gray-200 dark:border-gray-700 rounded-xl"><table className="min-w-full text-sm"><thead className="bg-gradient-to-r from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900"><tr><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Date</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Opening</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Cash</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Bank</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Card</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Returns</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Handover</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Pay In</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Pay Out</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Expense cash</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Expected</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Counted</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Variance</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Note</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">User</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Print</th></tr></thead><tbody>
+ </div></div><div className="overflow-x-auto border-2 border-gray-200 dark:border-gray-700 rounded-xl"><table className="min-w-full text-sm"><thead className="bg-gradient-to-r from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900"><tr><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Date</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Opening</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Cash</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Bank</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Card</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Foodpanda</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Returns</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Handover</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Pay In</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Pay Out</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Expense cash</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Expected</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Counted</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Variance</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Water</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Electricity</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Note</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">User</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Print</th></tr></thead><tbody>
  {rows.map(r => (
- <tr key={r.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"><td className="px-3 py-3 text-gray-700 dark:text-gray-300 font-medium whitespace-nowrap">{r.createdAt ? format(new Date(r.createdAt), 'yyyy-MM-dd h:mm a') : r.date}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.openingCash).toLocaleString()}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.cashSales).toLocaleString()}</td><td className="px-3 py-3 text-blue-600 dark:text-blue-400">PKR {Number(r.onlineSales ?? 0).toLocaleString()}</td><td className="px-3 py-3 text-indigo-600 dark:text-indigo-400">PKR {Number(r.cardSales||0).toLocaleString()}</td><td className="px-3 py-3 text-orange-600 dark:text-orange-400">PKR {Number(r.returns||0).toLocaleString()}</td><td className="px-3 py-3 text-rose-600 dark:text-rose-400">PKR {Number(r.handovers).toLocaleString()}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.payIns).toLocaleString()}</td><td className="px-3 py-3 text-rose-600 dark:text-rose-400">PKR {Number(r.payOuts).toLocaleString()}</td><td className="px-3 py-3 text-amber-600 dark:text-amber-400">PKR {Number(r.expenses||0).toLocaleString()}</td><td className="px-3 py-3 font-semibold text-blue-700 dark:text-blue-300">PKR {Number(r.expectedCash).toLocaleString()}</td><td className="px-3 py-3 text-gray-700 dark:text-gray-300">PKR {Number(r.countedCash).toLocaleString()}</td><td className={`px-3 py-3 font-semibold ${Number(r.variance)!==0?'text-red-600 dark:text-red-400':'text-emerald-600 dark:text-emerald-400'}`}>
+ <tr key={r.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"><td className="px-3 py-3 text-gray-700 dark:text-gray-300 font-medium whitespace-nowrap">{r.createdAt ? format(new Date(r.createdAt), 'yyyy-MM-dd h:mm a') : r.date}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.openingCash).toLocaleString()}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.cashSales).toLocaleString()}</td><td className="px-3 py-3 text-blue-600 dark:text-blue-400">PKR {Number(r.onlineSales ?? 0).toLocaleString()}</td><td className="px-3 py-3 text-indigo-600 dark:text-indigo-400">PKR {Number(r.cardSales||0).toLocaleString()}</td><td className="px-3 py-3 text-pink-600 dark:text-pink-400">PKR {Number(r.foodpandaSales||0).toLocaleString()}</td><td className="px-3 py-3 text-orange-600 dark:text-orange-400">PKR {Number(r.returns||0).toLocaleString()}</td><td className="px-3 py-3 text-rose-600 dark:text-rose-400">PKR {Number(r.handovers).toLocaleString()}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.payIns).toLocaleString()}</td><td className="px-3 py-3 text-rose-600 dark:text-rose-400">PKR {Number(r.payOuts).toLocaleString()}</td><td className="px-3 py-3 text-amber-600 dark:text-amber-400">PKR {Number(r.expenses||0).toLocaleString()}</td><td className="px-3 py-3 font-semibold text-blue-700 dark:text-blue-300">PKR {Number(r.expectedCash).toLocaleString()}</td><td className="px-3 py-3 text-gray-700 dark:text-gray-300">PKR {Number(r.countedCash).toLocaleString()}</td><td className={`px-3 py-3 font-semibold ${Number(r.variance)!==0?'text-red-600 dark:text-red-400':'text-emerald-600 dark:text-emerald-400'}`}>
  {Number(r.variance) > 0 ? '+' : ''}PKR {Number(r.variance).toLocaleString()}
- </td><td className="px-3 py-3 text-gray-600 dark:text-gray-400 text-sm max-w-xs truncate" title={r.note}>{r.note || '-'}</td><td className="px-3 py-3 text-gray-600 dark:text-gray-400">{r.userName || '-'}</td><td className="px-3 py-3"><div className="flex items-center gap-2"><button
+ </td><td className="px-3 py-3 text-sky-700 dark:text-sky-300">{r.waterMeterReading != null ? Number(r.waterMeterReading).toLocaleString() : '-'}</td><td className="px-3 py-3 text-amber-700 dark:text-amber-300">{r.electricityMeterReading != null ? Number(r.electricityMeterReading).toLocaleString() : '-'}</td><td className="px-3 py-3 text-gray-600 dark:text-gray-400 text-sm max-w-xs truncate" title={r.note}>{r.note || '-'}</td><td className="px-3 py-3 text-gray-600 dark:text-gray-400">{r.userName || '-'}</td><td className="px-3 py-3"><div className="flex items-center gap-2"><button
  className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50 transition-colors font-medium text-sm border border-blue-200 dark:border-blue-700"
  onClick={() => printSlip(r)}
  > Print</button><button
@@ -728,7 +822,7 @@ export default function DayClose() {
  >Delete</button></div></td></tr>
  ))}
  {rows.length === 0 && (
- <tr><td className="px-3 py-8 text-center text-gray-500 dark:text-gray-400" colSpan={16}><div className="text-4xl mb-2"></div><div>No data.</div></td></tr>
+ <tr><td className="px-3 py-8 text-center text-gray-500 dark:text-gray-400" colSpan={19}><div className="text-4xl mb-2"></div><div>No data.</div></td></tr>
  )}
  </tbody></table></div>
 

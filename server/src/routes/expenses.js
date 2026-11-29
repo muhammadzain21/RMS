@@ -400,9 +400,13 @@ router.patch('/:id', requireRole('Admin', 'Manager'), blockIfClosedFromModel(Exp
     const existing = await Expense.findById(req.params.id)
     if (!existing) return res.status(404).json({ error: 'Not found' })
     assertDocumentBranch(req, existing)
+    if (existing.status === 'approved') {
+      return res.status(409).json({ error: 'Approved expenses cannot be edited. Unapprove first if a correction is needed.' })
+    }
     const payload = normalizeBody({ ...(req.body || {}), date: req.body?.date || existing.date }, req, { isCreate: false })
     const patch = { ...payload }
-    if (!req.body?.date) patch.date = existing.date
+    // Never allow changing the business date after create
+    patch.date = existing.date
     if (existing.branchId) patch.branchId = String(existing.branchId)
     delete patch.userName
     delete patch.userId
@@ -460,6 +464,9 @@ router.delete('/:id', requireRole('Admin', 'Manager'), blockIfClosedFromModel(Ex
     const existing = await Expense.findById(req.params.id)
     if (!existing) return res.status(404).json({ error: 'Not found' })
     assertDocumentBranch(req, existing)
+    if (existing.status === 'approved') {
+      return res.status(409).json({ error: 'Approved expenses cannot be deleted. Unapprove first if a correction is needed.' })
+    }
     await Expense.findByIdAndDelete(req.params.id)
     await logAudit(req, 'expense', `Deleted expense ${req.params.id}`, { id: req.params.id })
     res.json({ ok: true })

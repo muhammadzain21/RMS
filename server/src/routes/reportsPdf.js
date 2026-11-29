@@ -64,12 +64,14 @@ async function renderWithPuppeteer(html, pdfPath) {
     const page = await browser.newPage()
     await page.setContent(html, { waitUntil: 'networkidle0', timeout: 45000 })
     try { await page.emulateMediaType('print') } catch {}
+    const landscape = /@page\s*\{[^}]*landscape/i.test(String(html || '')) || /\bclass="[^"]*\blandscape\b/i.test(String(html || ''))
     await page.pdf({
       path: pdfPath,
       format: 'A4',
+      landscape,
       printBackground: true,
       preferCSSPageSize: true,
-      margin: { top: '12mm', right: '12mm', bottom: '12mm', left: '12mm' },
+      margin: { top: '8mm', right: '8mm', bottom: '8mm', left: '8mm' },
     })
   } finally {
     await browser.close().catch(() => {})
