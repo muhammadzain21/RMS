@@ -111,13 +111,13 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
   const dayOpen = !!state?.daybook?.open
 
   return (
-    <header className="no-print sticky top-0 z-20 bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900 text-white shadow-lg px-2 sm:px-3 lg:px-4 app-header-safe overflow-hidden">
+    <header className="no-print sticky top-0 z-20 bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900 text-white shadow-lg px-2 sm:px-3 lg:px-4 app-header-safe">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2 min-h-[2.5rem]">
         {/* Left controls + brand */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 basis-[12rem]">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 basis-full sm:basis-[12rem]">
           <button
             onClick={onMenuClick}
-            className="md:hidden inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-lg bg-white/20 hover:bg-white/30 text-white transition-colors touch-manipulation"
+            className="md:hidden inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-lg bg-white/20 hover:bg-white/30 text-white transition-colors touch-manipulation"
             title="Open menu"
           >
             <PanelLeft size={18} />
@@ -146,7 +146,7 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
             onClick={onRefreshData}
             disabled={refreshing}
             title="Refresh app data (no page reload)"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/20 hover:bg-white/30 text-white transition-colors disabled:opacity-60 touch-manipulation shrink-0"
+            className="inline-flex items-center justify-center w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-white/20 hover:bg-white/30 text-white transition-colors disabled:opacity-60 touch-manipulation shrink-0"
           >
             <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
           </button>
@@ -154,7 +154,7 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
             type="button"
             onClick={() => navigate('/sales/cc-inbox')}
             title={inboxBadge ? `${inboxBadge} remaining call-center order(s)` : 'CC Inbox'}
-            className={`relative inline-flex items-center justify-center gap-1.5 min-h-8 px-2 sm:px-2.5 rounded-lg text-white transition-colors touch-manipulation shrink-0 ${
+            className={`relative inline-flex items-center justify-center gap-1.5 min-h-9 min-w-9 sm:min-h-8 px-2 sm:px-2.5 rounded-lg text-white transition-colors touch-manipulation shrink-0 ${
               inboxBadge
                 ? 'bg-amber-400 text-slate-900 hover:bg-amber-300 font-bold animate-pulse'
                 : 'bg-white/20 hover:bg-white/30'
@@ -170,16 +170,16 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
           </button>
         </div>
 
-        {/* Right meta — wraps instead of overlapping brand */}
-        <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 flex-[1_1_18rem] flex-wrap">
+        {/* Right meta — full-width row on phones so controls don't crush */}
+        <div className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 min-w-0 w-full sm:w-auto sm:flex-[1_1_18rem] flex-wrap">
           {isHqUser && branches.length > 0 ? (
-            <label className="flex items-center gap-1 min-w-0 w-[14rem] sm:w-[16rem] lg:w-[18rem] max-w-full" title="Header branch wins over page filters">
+            <label className="flex items-center gap-1 min-w-0 flex-1 sm:flex-none sm:w-[16rem] lg:w-[18rem] max-w-full" title="Header branch wins over page filters">
               <span className="hidden xl:inline text-[10px] font-semibold text-white/80 whitespace-nowrap shrink-0">Working as</span>
               <select
                 value={activeBranchId || ''}
                 onChange={(e) => setActiveBranchId(e.target.value)}
                 title="Working as — preferred over page branch filters"
-                className="min-w-0 flex-1 truncate rounded-lg border-0 bg-white/25 px-2.5 py-1.5 text-xs font-bold text-white outline-none shadow-sm"
+                className="min-w-0 w-full truncate rounded-lg border-0 bg-white/25 px-2.5 py-2 sm:py-1.5 text-xs font-bold text-white outline-none shadow-sm"
               >
                 <option value="" className="text-slate-900">All branches</option>
                 {branches.map(b => (
@@ -189,7 +189,7 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
             </label>
           ) : staffBranchLabel ? (
             <span
-              className="inline-flex items-center gap-1 min-w-0 max-w-[8.5rem] sm:max-w-[11rem] truncate rounded-lg bg-emerald-400/25 px-2 py-1.5 text-xs font-bold text-white shadow-sm border border-white/20"
+              className="inline-flex items-center gap-1 min-w-0 flex-1 sm:flex-none max-w-[60%] sm:max-w-[11rem] truncate rounded-lg bg-emerald-400/25 px-2 py-2 sm:py-1.5 text-xs font-bold text-white shadow-sm border border-white/20"
               title={`Logged in branch: ${staffBranchLabel}`}
             >
               <span className="hidden lg:inline text-[10px] font-semibold text-white/80 whitespace-nowrap shrink-0">Branch</span>
@@ -198,7 +198,7 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
           ) : null}
 
           <div
-            className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-white/20 backdrop-blur text-[11px] sm:text-xs shrink-0"
+            className="inline-flex items-center gap-1.5 px-2 py-2 sm:py-1.5 rounded-lg bg-white/20 backdrop-blur text-[11px] sm:text-xs shrink-0"
             title={`Business Date: ${bizDate}`}
           >
             <span className="hidden lg:inline text-white/80 font-medium">Date</span>

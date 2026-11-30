@@ -35,8 +35,11 @@ export default function Layout() {
     const onResize = () => {
       try {
         if (window.innerWidth < 1100) setCollapsed(true)
+        // Phones / PWA: never leave desktop sidebar chrome peeking
+        if (window.innerWidth < 768) setMobileOpen(false)
       } catch {}
     }
+    onResize()
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
@@ -139,7 +142,7 @@ export default function Layout() {
           onToggleSidebarHidden={toggleSidebarHidden}
           ccInboxCount={ccInboxCount}
         />
-        <main className="px-2 py-2 sm:px-3 sm:py-3 lg:px-4 lg:py-4 overflow-x-hidden flex-1 min-h-0 bg-transparent pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+        <main className="px-2 py-2 sm:px-3 sm:py-3 lg:px-4 lg:py-4 overflow-x-hidden flex-1 min-h-0 bg-transparent pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] w-full max-w-[100vw]">
           <ErrorBoundary key={pageKey}>
             <Outlet key={pageKey} />
           </ErrorBoundary>
