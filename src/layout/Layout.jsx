@@ -35,8 +35,8 @@ export default function Layout() {
     const onResize = () => {
       try {
         if (window.innerWidth < 1100) setCollapsed(true)
-        // Phones / PWA: never leave desktop sidebar chrome peeking
-        if (window.innerWidth < 768) setMobileOpen(false)
+        // Close drawer when crossing into desktop — do not close while staying on phone
+        if (window.innerWidth >= 768) setMobileOpen(false)
       } catch {}
     }
     onResize()
@@ -113,7 +113,7 @@ export default function Layout() {
     : `${location.pathname}::${activeBranchId || 'none'}`
 
   return (
-    <div className="h-full min-h-0 flex bg-transparent">
+    <div className="app-shell h-full min-h-0 flex bg-transparent">
       <Sidebar
         user={user}
         brand={brand}
@@ -128,7 +128,7 @@ export default function Layout() {
         ccInboxCount={ccInboxCount}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-y-auto overflow-x-hidden bg-transparent">
+      <div className="app-shell-main flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-y-auto overflow-x-hidden bg-transparent">
         <Header
           brand={brand}
           onMenuClick={() => setMobileOpen(true)}
@@ -142,7 +142,7 @@ export default function Layout() {
           onToggleSidebarHidden={toggleSidebarHidden}
           ccInboxCount={ccInboxCount}
         />
-        <main className="px-2 py-2 sm:px-3 sm:py-3 lg:px-4 lg:py-4 overflow-x-hidden flex-1 min-h-0 bg-transparent pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] w-full max-w-[100vw]">
+        <main className="app-shell-content px-3 py-3 sm:px-4 sm:py-3.5 lg:px-5 lg:py-4 overflow-x-hidden flex-1 min-h-0 bg-transparent pb-[calc(1rem+env(safe-area-inset-bottom,0px))] w-full max-w-[100vw]">
           <ErrorBoundary key={pageKey}>
             <Outlet key={pageKey} />
           </ErrorBoundary>

@@ -6,7 +6,7 @@ import { useData } from '@/state/DataContext.jsx'
 // ─── Tailwind token strings ─────────────────────────────────────────────────
 const SB_BG = 'bg-gradient-to-b from-[#0f2d5c] via-[#0c2449] to-[#0a1e3c]'
 const SB_BORDER = 'border-white/10'
-const SB_ITEM_BASE = 'flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[1rem] font-semibold transition-all duration-150 cursor-pointer w-full'
+const SB_ITEM_BASE = 'flex items-center gap-2.5 px-3 py-3 md:py-2.5 rounded-lg text-[1rem] font-semibold transition-all duration-150 cursor-pointer w-full touch-manipulation'
 const SB_ITEM_INACTIVE = 'text-slate-300 hover:bg-white/10 hover:text-white'
 const SB_ITEM_ACTIVE = 'bg-blue-500 text-white shadow-lg shadow-blue-500/30'
 const SB_SECTION_LABEL = 'px-3 pt-3.5 pb-1.5 text-[13px] font-bold tracking-wider uppercase text-sky-200/70 select-none'
@@ -206,11 +206,13 @@ const NavItem = ({ item, onClick }) => {
 
  {/* ── MOBILE DRAWER ── */}
  {mobileOpen && (
- <><div className="fixed inset-0 z-[1100] bg-black/50 backdrop-blur-sm" onClick={() => setMobileOpen(false)} /><div className={`fixed inset-y-0 left-0 z-[1200] w-72 max-w-[82vw] ${SB_BG} border-r ${SB_BORDER} flex flex-col shadow-2xl app-drawer-safe`}>
+ <><div className="app-shell-overlay fixed inset-0 z-[1100] bg-black/50 backdrop-blur-sm" onClick={() => setMobileOpen(false)} /><div className={`app-mobile-drawer fixed inset-y-0 left-0 z-[1200] w-[min(20rem,88vw)] ${SB_BG} border-r ${SB_BORDER} flex flex-col shadow-2xl app-drawer-safe`}>
  {/* Mobile header */}
- <div className={`flex items-center justify-between px-4 py-4 border-b ${SB_BORDER} app-sidebar-safe-top`}><div className="flex items-center gap-3"><div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/30 overflow-hidden"><img src="/icon.ico" alt="" className="w-8 h-8 object-cover" onError={(e)=>{ e.currentTarget.style.display='none'; e.currentTarget.nextSibling?.classList.remove('hidden') }} /><span className="hidden text-white text-sm font-bold">{(brand?.[0] || 'R').toUpperCase()}</span></div><div><div className="text-sm font-bold text-white leading-tight">{brand}</div><div className="text-[10px] text-slate-400 dark:text-gray-400 uppercase tracking-wider">EpicSpire RMS</div></div></div><button
+ <div className={`flex items-center justify-between gap-2 px-4 py-3.5 border-b ${SB_BORDER} app-sidebar-safe-top`}><div className="flex items-center gap-3 min-w-0"><div className="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/30 overflow-hidden shrink-0"><img src="/icon.ico" alt="" className="w-9 h-9 object-cover" onError={(e)=>{ e.currentTarget.style.display='none'; e.currentTarget.nextSibling?.classList.remove('hidden') }} /><span className="hidden text-white text-sm font-bold">{(brand?.[0] || 'R').toUpperCase()}</span></div><div className="min-w-0"><div className="text-sm font-bold text-white leading-tight truncate">{brand}</div><div className="text-[10px] text-slate-400 dark:text-gray-400 uppercase tracking-wider">EpicSpire RMS</div></div></div><button
+ type="button"
  onClick={() => setMobileOpen(false)}
- className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-800 dark:text-gray-400 dark:hover:bg-gray-800 transition-colors"
+ className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-300 hover:bg-white/10 transition-colors touch-manipulation shrink-0"
+ aria-label="Close menu"
  ><X size={18} /></button></div>
 
  {/* Mobile nav */}
@@ -268,11 +270,12 @@ const NavItem = ({ item, onClick }) => {
  </nav>
 
  {/* Mobile footer */}
- <div className={`border-t ${SB_BORDER} px-3 py-3 flex items-center justify-between`}><div className="flex items-center gap-2"><div className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center text-xs font-semibold text-slate-200">
+ <div className={`border-t ${SB_BORDER} px-3 py-3 flex items-center justify-between gap-2 shrink-0`}><div className="flex items-center gap-2 min-w-0"><div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-xs font-semibold text-slate-200 shrink-0">
  {(user?.name?.[0] || user?.email?.[0] || 'U').toUpperCase()}
- </div><span className="text-xs text-slate-300">{user?.name || user?.email || 'User'}</span></div><button
+ </div><span className="text-xs text-slate-300 truncate">{user?.name || user?.email || 'User'}</span></div><button
+ type="button"
  onClick={() => { setMobileOpen(false); logout(); navigate('/login') }}
- className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500 text-white text-xs font-medium hover:bg-red-600 transition-colors"
+ className="flex items-center gap-1.5 min-h-10 px-3 py-2 rounded-xl bg-red-500 text-white text-xs font-semibold hover:bg-red-600 transition-colors touch-manipulation shrink-0"
 >
  <LogOut size={14} /> Logout
  </button></div></div></>
