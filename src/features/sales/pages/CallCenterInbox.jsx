@@ -109,30 +109,43 @@ export default function CallCenterInbox() {
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true)
     try {
+      // Must match useCcInboxAlert: call-center-orders skip global X-Branch-Id inject
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        ...(activeBranchId ? { 'X-Branch-Id': String(activeBranchId) } : {}),
+      }
       const [remRes, doneRes] = await Promise.all([
         fetch(`${api()}/api/call-center-orders/inbox?tab=remaining`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers,
           cache: 'no-store',
         }),
         fetch(`${api()}/api/call-center-orders/inbox?tab=complete`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers,
           cache: 'no-store',
         }),
       ])
       const rem = remRes.ok ? await remRes.json() : []
       const done = doneRes.ok ? await doneRes.json() : []
-      setRemaining(Array.isArray(rem) ? rem : [])
-      setComplete(Array.isArray(done) ? done : [])
+      let remList = Array.isArray(rem) ? rem : []
+      let doneList = Array.isArray(done) ? done : []
+      // Same client filter as the nav badge — keep list & notification in sync
+      if (activeBranchId) {
+        const bid = String(activeBranchId)
+        remList = remList.filter((o) => String(o?.branchId || '') === bid)
+        doneList = doneList.filter((o) => String(o?.branchId || '') === bid)
+      }
+      setRemaining(remList)
+      setComplete(doneList)
     } catch {
       if (!quiet) toast.error('Could not load inbox')
     } finally {
       if (!quiet) setLoading(false)
     }
-  }, [token])
+  }, [token, activeBranchId])
 
   useEffect(() => { load() }, [load])
   useLiveRefresh(() => load({ quiet: true }), { intervalMs: 15000 })
-  useEffect(() => { setPage(1) }, [statusFilter, from, to, search])
+  useEffect(() => { setPage(1) }, [statusFilter, from, to, search, activeBranchId])
 
   // Date-scoped counts (same From/To window as the table — like Sales History)
   const inDateRange = useCallback((o) => {
@@ -142,32 +155,30 @@ export default function CallCenterInbox() {
     return true
   }, [from, to])
 
-  const remainingInRange = useMemo(
-    () => remaining.filter(inDateRange),
-    [remaining, inDateRange],
-  )
+  // Actionable remaining orders always show (badge/notification), even outside From/To
+  const remainingVisible = remaining
   const completeInRange = useMemo(
     () => complete.filter(inDateRange),
     [complete, inDateRange],
   )
 
   const counts = useMemo(() => ({
-    remaining: remainingInRange.length,
+    remaining: remainingVisible.length,
     complete: completeInRange.length,
-    all: remainingInRange.length + completeInRange.length,
-  }), [remainingInRange, completeInRange])
+    all: remainingVisible.length + completeInRange.length,
+  }), [remainingVisible, completeInRange])
 
   const sourceList = useMemo(() => {
-    if (statusFilter === 'remaining') return remainingInRange
+    if (statusFilter === 'remaining') return remainingVisible
     if (statusFilter === 'complete') return completeInRange
     const byId = new Map()
-    for (const o of [...remainingInRange, ...completeInRange]) {
+    for (const o of [...remainingVisible, ...completeInRange]) {
       const id = String(o?._id || o?.id || '')
       if (id) byId.set(id, o)
       else byId.set(`tmp-${byId.size}`, o)
     }
     return [...byId.values()]
-  }, [statusFilter, remainingInRange, completeInRange])
+  }, [statusFilter, remainingVisible, completeInRange])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -348,7 +359,7 @@ export default function CallCenterInbox() {
     <div className="space-y-4">
       <PageHero
         title="Call-center inbox"
-        subtitle="Business-date orders — same From/To filter as Sales History."
+        subtitle="Remaining orders always show for this branch. From/To filters completed history."
         icon={Inbox}
         actions={
           <div className="flex flex-wrap items-center gap-2">

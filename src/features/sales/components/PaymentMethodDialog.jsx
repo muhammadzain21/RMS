@@ -216,11 +216,8 @@ export default function PaymentMethodDialog({
       setErr('Enter an amount first')
       return
     }
-    // Cannot tender less than remaining bill (full bill on first pay; remainder on splits)
-    if (remaining > 0 && take + 0.0001 < remaining) {
-      setErr(`Amount cannot be less than the bill remaining (PKR ${fmt(remaining)})`)
-      return
-    }
+    // Partial tenders are allowed for splits (e.g. 2500 bank + rest cash).
+    // Extra over remaining = tip on cash/card/bank/Foodpanda and completes the bill.
 
     if (m === 'bank' && !(extra.bankChannel || bankChannel)) {
       setErr('Select a bank')
@@ -365,7 +362,7 @@ export default function PaymentMethodDialog({
                 <div className="text-sm font-semibold text-[#1e4d8c]">Delivery charges: {fmt(delivery)}</div>
               )}
               <div className="text-sm font-semibold sm:text-base">Remaining: {fmt(remaining)}</div>
-              <div className="text-xs text-[#8a7364]">Amount must cover remaining (extra = tip)</div>
+              <div className="text-xs text-[#8a7364]">Split OK (e.g. bank + cash). Extra over remaining = tip</div>
             </div>
             <div className="sm:hidden text-xs text-[#8a7364]">{headerBits}</div>
           </div>
@@ -512,7 +509,7 @@ export default function PaymentMethodDialog({
                   const tip = method !== 'staff' && take > remaining ? take - remaining : 0
                   const label = method === 'bank' ? (bankChannelLabel(bankChannel) || 'Bank') : method === 'card' ? 'Card' : 'Staff'
                   if (tip > 0) return `Add ${label} ${fmt(remaining)} + tip ${fmt(tip)}`
-                  return `Add ${label} ${fmt(take > 0 ? Math.min(take, remaining) : remaining)}`
+                  return `Add ${label} ${fmt(take > 0 ? take : remaining)}`
                 })()}
               </button>
             </div>

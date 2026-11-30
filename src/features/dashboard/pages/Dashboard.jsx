@@ -353,6 +353,7 @@ export default function Dashboard() {
       .reduce((a, r) => a + num(r.amount), 0)
     // Net = total sales − cash deductions (pay out, cash expense, delivery, tips, staff advances, staff food)
     const netSales = total - payOut - cashExpenses - deliveryCharges - tips - staffAdvances - staffFood
+    const grossVsNet = total - netSales
     const billSize = transactions ? total / transactions : 0
     return {
       transactions,
@@ -371,6 +372,7 @@ export default function Dashboard() {
       payIn,
       payOut,
       netSales,
+      grossVsNet,
     }
   }, [daySales, state.expenses, dayExpenses, dayPayInOuts, state.payInOuts, state.cashOpenings, state.daybook, selectedDate, dayStaffAdvances])
 
@@ -777,6 +779,25 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate])
 
+  const dayCloseForDate = useMemo(() => {
+    const rows = Array.isArray(state.dayCloses) ? state.dayCloses : []
+    return rows.find(d => String(d?.date || '') === String(selectedDate)) || null
+  }, [state.dayCloses, selectedDate])
+
+  const meterReadings = useMemo(() => {
+    const water = dayCloseForDate?.waterMeterReading
+    const electricity = dayCloseForDate?.electricityMeterReading
+    return {
+      water: water != null && water !== '' ? Number(water) : null,
+      electricity: electricity != null && electricity !== '' ? Number(electricity) : null,
+      closed: Boolean(dayCloseForDate),
+    }
+  }, [dayCloseForDate])
+
+  const meterLabel = (v, closed) => (
+    v != null && !Number.isNaN(v) ? Number(v).toLocaleString() : (closed ? '—' : 'Not closed')
+  )
+
   const exportPayload = useMemo(
     () => ({
       date: selectedDate,
@@ -784,6 +805,9 @@ export default function Dashboard() {
       totalOrders,
       completedCount,
       pendingCount,
+      saleTotal: salesSummary.total,
+      waterMeter: meterLabel(meterReadings.water, meterReadings.closed),
+      electricityMeter: meterLabel(meterReadings.electricity, meterReadings.closed),
       customers: customerStats,
       salesSummary,
       timeBuckets: timeBuckets.rows,
@@ -800,6 +824,7 @@ export default function Dashboard() {
       pendingCount,
       customerStats,
       salesSummary,
+      meterReadings,
       timeBuckets.rows,
       paymentRows,
       hrRows,
@@ -810,37 +835,41 @@ export default function Dashboard() {
   const buildReportHtml = () => {
     const p = exportPayload
     const fileName = `Dashboard-${p.date}.pdf`
+    const ss = p.salesSummary
     const body =
+        reportSec('Overview') +
         reportSummary([
-          { label: 'Date', amount: p.date },
           { label: 'Total orders', amount: String(p.totalOrders) },
           { label: 'Completed', amount: String(p.completedCount) },
           { label: 'Pending', amount: String(p.pendingCount) },
+          { label: 'Sale total', amount: `PKR ${fmt(p.saleTotal)}` },
+          { label: 'Water meter', amount: String(p.waterMeter) },
+          { label: 'Electricity meter', amount: String(p.electricityMeter) },
           { label: 'New customers', amount: String(p.customers.newCount) },
-          { label: 'Old customers', amount: String(p.customers.oldCount) },
+          { label: 'Customers', amount: String(p.customers.oldCount) },
         ]) +
         reportSec('Sales') +
         reportTable({
-          headers: ['Opening', 'Cash', 'Card', 'Bank', 'Foodpanda', 'Staff food'],
+          headers: ['Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'],
           rows: [[
-            fmt(p.salesSummary.openingCash),
-            fmt(p.salesSummary.cashSales),
-            fmt(p.salesSummary.cardSales),
-            fmt(p.salesSummary.bankSales),
-            fmt(p.salesSummary.foodpandaSales),
-            fmt(p.salesSummary.staffFood),
+            fmt(ss.openingCash),
+            fmt(ss.cashSales),
+            fmt(ss.cardSales),
+            fmt(ss.bankSales),
+            fmt(ss.foodpandaSales),
+            fmt(ss.staffFood),
           ]],
         }) +
         reportTable({
           headers: ['Staff advances', 'Delivery', 'Tips', 'Pay In', 'Pay Out', 'Expense cash', 'Net sales'],
           rows: [[
-            fmt(p.salesSummary.staffAdvances),
-            fmt(p.salesSummary.deliveryCharges),
-            fmt(p.salesSummary.tips),
-            fmt(p.salesSummary.payIn),
-            fmt(p.salesSummary.payOut),
-            fmt(p.salesSummary.cashExpenses),
-            fmt(p.salesSummary.netSales),
+            fmt(ss.staffAdvances),
+            fmt(ss.deliveryCharges),
+            fmt(ss.tips),
+            fmt(ss.payIn),
+            fmt(ss.payOut),
+            fmt(ss.cashExpenses),
+            fmt(ss.netSales),
           ]],
         }) +
         reportSec('Time analysis') +
@@ -850,8 +879,29 @@ export default function Dashboard() {
         }) +
         reportSec('Payment analysis') +
         reportTable({
+          headers: ['Metric', 'Amount'],
+          rows: [
+            ['Gross sales', fmt(ss.total)],
+            ['Opening cash', fmt(ss.openingCash)],
+            ['Cash sales', fmt(ss.cashSales)],
+            ['Card sales', fmt(ss.cardSales)],
+            ['Bank sales', fmt(ss.bankSales)],
+            ['Foodpanda', fmt(ss.foodpandaSales)],
+            ['Staff food', fmt(ss.staffFood)],
+            ['Staff advances', fmt(ss.staffAdvances)],
+            ['Delivery', fmt(ss.deliveryCharges)],
+            ['Tips', fmt(ss.tips)],
+            ['Pay In', fmt(ss.payIn)],
+            ['Pay Out', fmt(ss.payOut)],
+            ['Expense cash', fmt(ss.cashExpenses)],
+            ['Net sales', fmt(ss.netSales)],
+            ['Gross − Net', fmt(ss.grossVsNet)],
+          ],
+        }) +
+        reportTable({
           headers: ['Payment type', 'Amount'],
           rows: p.paymentRows.map(r => [r.type, fmt(r.amount)]),
+          emptyText: 'No payment breakdown',
         }) +
         reportSec('HR information — by designation') +
         reportTable({
@@ -916,7 +966,12 @@ export default function Dashboard() {
         ['KPI', 'Total Orders', p.totalOrders].map(v => `"${v}"`).join(','),
         ['KPI', 'Completed', p.completedCount].map(v => `"${v}"`).join(','),
         ['KPI', 'Pending', p.pendingCount].map(v => `"${v}"`).join(','),
-        ['Sales', 'Total sales', p.salesSummary.total].map(v => `"${v}"`).join(','),
+        ['KPI', 'Sale Total', p.saleTotal].map(v => `"${v}"`).join(','),
+        ['KPI', 'Water Meter', p.waterMeter].map(v => `"${v}"`).join(','),
+        ['KPI', 'Electricity Meter', p.electricityMeter].map(v => `"${v}"`).join(','),
+        ['KPI', 'New Customers', p.customers.newCount].map(v => `"${v}"`).join(','),
+        ['KPI', 'Customers', p.customers.oldCount].map(v => `"${v}"`).join(','),
+        ['Sales', 'Gross sales', p.salesSummary.total].map(v => `"${v}"`).join(','),
         ['Sales', 'Opening cash', p.salesSummary.openingCash].map(v => `"${v}"`).join(','),
         ['Sales', 'Cash sales', p.salesSummary.cashSales].map(v => `"${v}"`).join(','),
         ['Sales', 'Card sales', p.salesSummary.cardSales].map(v => `"${v}"`).join(','),
@@ -930,6 +985,7 @@ export default function Dashboard() {
         ['Sales', 'Pay Out', p.salesSummary.payOut].map(v => `"${v}"`).join(','),
         ['Sales', 'Expense cash', p.salesSummary.cashExpenses].map(v => `"${v}"`).join(','),
         ['Sales', 'Net sales', p.salesSummary.netSales].map(v => `"${v}"`).join(','),
+        ['Sales', 'Gross − Net', p.salesSummary.grossVsNet].map(v => `"${v}"`).join(','),
         ...p.paymentRows.map(r => ['Payment', r.type, r.amount].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
         ...p.hrRows.map(r => ['HR', r.designation, r.present].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
         ...(p.hrAttendanceRows || []).map(r => ['Attendance', r.staffName, r.status, r.checkIn || '', r.checkOut || '', r.lateMinutes || 0, r.earlyOutMinutes || 0].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
@@ -948,21 +1004,6 @@ export default function Dashboard() {
   }
 
   const activeSlice = timeBuckets.pieData[pieIndex] || timeBuckets.pieData[0]
-
-  const dayCloseForDate = useMemo(() => {
-    const rows = Array.isArray(state.dayCloses) ? state.dayCloses : []
-    return rows.find(d => String(d?.date || '') === String(selectedDate)) || null
-  }, [state.dayCloses, selectedDate])
-
-  const meterReadings = useMemo(() => {
-    const water = dayCloseForDate?.waterMeterReading
-    const electricity = dayCloseForDate?.electricityMeterReading
-    return {
-      water: water != null && water !== '' ? Number(water) : null,
-      electricity: electricity != null && electricity !== '' ? Number(electricity) : null,
-      closed: Boolean(dayCloseForDate),
-    }
-  }, [dayCloseForDate])
 
   const topCards = [
     { title: 'Total Orders', value: String(totalOrders), icon: ShoppingCart, iconColor: 'bg-blue-500' },
@@ -1420,23 +1461,90 @@ export default function Dashboard() {
         </Panel>
 
         <Panel title="Payment Analysis" icon={Wallet}>
-          <div className="overflow-x-auto">
-            <table className="dash-tbl">
-              <thead>
-                <tr>
-                  <th>Payment Type</th>
-                  <th className="col-num">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paymentRows.map(r => (
-                  <tr key={r.type}>
-                    <td className="col-wrap">{r.type}</td>
-                    <td className="col-num font-semibold">{fmtMoney(r.amount)}</td>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 dark:border-indigo-800 dark:bg-indigo-950/30">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">Gross sales</div>
+                <div className="text-lg font-bold text-indigo-800 dark:text-indigo-100">{fmtMoney(salesSummary.total)}</div>
+              </div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 dark:border-emerald-800 dark:bg-emerald-950/30">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-600 dark:text-emerald-300">Net sales</div>
+                <div className="text-lg font-bold text-emerald-800 dark:text-emerald-100">{fmtMoney(salesSummary.netSales)}</div>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 dark:border-amber-800 dark:bg-amber-950/30">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">Gross − Net</div>
+                <div className="text-lg font-bold text-amber-800 dark:text-amber-100">{fmtMoney(salesSummary.grossVsNet)}</div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="dash-tbl">
+                <thead>
+                  <tr>
+                    {['Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'].map(h => (
+                      <th key={h} className="col-center">{h}</th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="col-center col-num">{fmtMoney(salesSummary.openingCash)}</td>
+                    <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.cashSales)}</td>
+                    <td className="col-center col-num">{fmtMoney(salesSummary.cardSales)}</td>
+                    <td className="col-center col-num">{fmtMoney(salesSummary.bankSales)}</td>
+                    <td className="col-center col-num">{fmtMoney(salesSummary.foodpandaSales)}</td>
+                    <td className="col-center col-num text-violet-600 dark:text-violet-400">{fmtMoney(salesSummary.staffFood)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="dash-tbl">
+                <thead>
+                  <tr>
+                    {['Staff advances', 'Delivery', 'Tips', 'Pay In', 'Pay Out', 'Expense cash', 'Net sales'].map(h => (
+                      <th key={h} className="col-center">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="col-center col-num text-fuchsia-600 dark:text-fuchsia-400">{fmtMoney(salesSummary.staffAdvances)}</td>
+                    <td className="col-center col-num text-orange-600 dark:text-orange-400">{fmtMoney(salesSummary.deliveryCharges)}</td>
+                    <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.tips)}</td>
+                    <td className="col-center col-num text-emerald-600 dark:text-emerald-400">{fmtMoney(salesSummary.payIn)}</td>
+                    <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.payOut)}</td>
+                    <td className="col-center col-num text-amber-600 dark:text-amber-400">{fmtMoney(salesSummary.cashExpenses)}</td>
+                    <td className="col-center col-num font-bold text-blue-700 dark:text-blue-300">{fmtMoney(salesSummary.netSales)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="dash-tbl">
+                <thead>
+                  <tr>
+                    <th>Payment Type</th>
+                    <th className="col-num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paymentRows.map(r => (
+                    <tr key={r.type}>
+                      <td className="col-wrap">{r.type}</td>
+                      <td className="col-num font-semibold">{fmtMoney(r.amount)}</td>
+                    </tr>
+                  ))}
+                  {paymentRows.length === 0 && (
+                    <tr>
+                      <td colSpan={2} className="col-center py-6 text-[var(--color-text-muted)]">No payment rows</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </Panel>
       </div>
