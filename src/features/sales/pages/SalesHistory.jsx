@@ -198,7 +198,7 @@ import { saleTenderAmt, saleTenderBillAmt, saleTenderTipAmt, hasSaleTender } fro
  let rowTip = tipAmount
  // When filtered by tender, show only that method's share (split cash = cash leg only)
  const tenderFilter = String(paymentFilter || '').toLowerCase()
- if (tenderFilter === 'cash' || tenderFilter === 'card' || tenderFilter === 'bank' || tenderFilter === 'foodpanda') {
+ if (tenderFilter === 'cash' || tenderFilter === 'card' || tenderFilter === 'bank' || tenderFilter === 'foodpanda' || tenderFilter === 'staff') {
   const methods = tenderFilter === 'bank' ? ['bank', 'online'] : tenderFilter
   const billShare = saleTenderBillAmt(s, methods)
   const tipShare = tenderFilter === 'cash' ? saleTenderTipAmt(s, 'cash') : 0
@@ -575,6 +575,7 @@ import { saleTenderAmt, saleTenderBillAmt, saleTenderTipAmt, hasSaleTender } fro
       <option value="card">Card</option>
       <option value="bank">Bank</option>
       <option value="foodpanda">Foodpanda</option>
+      <option value="staff">Staff food</option>
     </select>
   </div>
   <div className="filter-select min-w-0">

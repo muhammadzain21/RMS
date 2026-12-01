@@ -799,7 +799,7 @@ export default function Dashboard() {
       totalOrders,
       completedCount,
       pendingCount,
-      saleTotal: salesSummary.total,
+      saleTotal: salesSummary.grossSale,
       waterMeter: meterLabel(meterReadings.water, meterReadings.closed),
       electricityMeter: meterLabel(meterReadings.electricity, meterReadings.closed),
       customers: customerStats,
@@ -851,7 +851,7 @@ export default function Dashboard() {
         reportTable({
           headers: ['Gross sales', 'Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'],
           rows: [[
-            fmt(ss.total),
+            fmt(ss.grossSale),
             fmt(ss.openingCash),
             fmt(ss.cashSales),
             fmt(ss.cardSales),
@@ -997,7 +997,7 @@ export default function Dashboard() {
         ['KPI', 'Electricity Meter', p.electricityMeter].map(v => `"${v}"`).join(','),
         ['KPI', 'New Customers', p.customers.newCount].map(v => `"${v}"`).join(','),
         ['KPI', 'Customers', p.customers.oldCount].map(v => `"${v}"`).join(','),
-        ['Sales Summary', 'Gross sales', p.salesSummary.total].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Gross sales', p.salesSummary.grossSale].map(v => `"${v}"`).join(','),
         ['Sales Summary', 'Opening cash', p.salesSummary.openingCash].map(v => `"${v}"`).join(','),
         ['Sales Summary', 'Cash sales', p.salesSummary.cashSales].map(v => `"${v}"`).join(','),
         ['Sales Summary', 'Card sales', p.salesSummary.cardSales].map(v => `"${v}"`).join(','),
@@ -1064,7 +1064,7 @@ export default function Dashboard() {
     { title: 'Total Orders', value: String(totalOrders), icon: ShoppingCart, iconColor: 'bg-blue-500' },
     { title: 'Completed', value: String(completedCount), icon: CheckCircle2, iconColor: 'bg-emerald-500' },
     { title: 'Pending', value: String(pendingCount), icon: Clock, iconColor: 'bg-amber-500' },
-    { title: 'Sale Total', value: `PKR ${fmt(salesSummary.total)}`, icon: Wallet, iconColor: 'bg-indigo-500' },
+    { title: 'Sale Total', value: `PKR ${fmt(salesSummary.grossSale)}`, icon: Wallet, iconColor: 'bg-indigo-500' },
   ]
 
   const heroBtn =
@@ -1255,6 +1255,58 @@ export default function Dashboard() {
         })()}
       </Panel>
 
+      <Panel title="Sales Summary" icon={BarChart3}>
+        <div className="space-y-4">
+          <div className="table-scroll overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  {['Gross sales', 'Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'].map(h => (
+                    <th key={h} className="col-center">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="col-center col-num font-bold text-indigo-700 dark:text-indigo-300">{fmtMoney(salesSummary.grossSale)}</td>
+                  <td className="col-center col-num">{fmtMoney(salesSummary.openingCash)}</td>
+                  <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.cashSales)}</td>
+                  <td className="col-center col-num">{fmtMoney(salesSummary.cardSales)}</td>
+                  <td className="col-center col-num">{fmtMoney(salesSummary.bankSales)}</td>
+                  <td className="col-center col-num">{fmtMoney(salesSummary.foodpandaSales)}</td>
+                  <td className="col-center col-num text-violet-600 dark:text-violet-400">{fmtMoney(salesSummary.staffFood)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="table-scroll overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  {['Staff advances', 'Delivery', 'Tips', 'Pay In', 'Pay Out', 'Expense cash', 'Net sales'].map(h => (
+                    <th key={h} className="col-center">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="col-center col-num text-fuchsia-600 dark:text-fuchsia-400">{fmtMoney(salesSummary.staffAdvances)}</td>
+                  <td className="col-center col-num text-orange-600 dark:text-orange-400">{fmtMoney(salesSummary.deliveryCharges)}</td>
+                  <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.tips)}</td>
+                  <td className="col-center col-num text-emerald-600 dark:text-emerald-400">{fmtMoney(salesSummary.payIn)}</td>
+                  <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.payOut)}</td>
+                  <td className="col-center col-num text-amber-600 dark:text-amber-400">{fmtMoney(salesSummary.cashExpenses)}</td>
+                  <td className="col-center col-num font-bold text-blue-700 dark:text-blue-300">{fmtMoney(salesSummary.netSales)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-[var(--color-text-muted)]">
+            Expense cash is for the selected date only. Net sales = total sales − pay out − cash expense − delivery − tips − staff advances.
+          </p>
+        </div>
+      </Panel>
+
       <Panel title={`Current Orders (${currentOrders.length})`} icon={Clock}>
         <div className="table-scroll overflow-x-auto">
           <table className="dash-tbl">
@@ -1303,60 +1355,6 @@ export default function Dashboard() {
           </table>
         </div>
       </Panel>
-
-      {/* Sales Summary card hidden for now
-      <Panel title="Sales Summary" icon={BarChart3}>
-        <div className="space-y-4">
-          <div className="table-scroll overflow-x-auto">
-            <table className="dash-tbl">
-              <thead>
-                <tr>
-                  {['Gross sales', 'Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'].map(h => (
-                    <th key={h} className="col-center">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td className="col-center col-num font-bold text-indigo-700 dark:text-indigo-300">{fmtMoney(salesSummary.total)}</td>
-                  <td className="col-center col-num">{fmtMoney(salesSummary.openingCash)}</td>
-                  <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.cashSales)}</td>
-                  <td className="col-center col-num">{fmtMoney(salesSummary.cardSales)}</td>
-                  <td className="col-center col-num">{fmtMoney(salesSummary.bankSales)}</td>
-                  <td className="col-center col-num">{fmtMoney(salesSummary.foodpandaSales)}</td>
-                  <td className="col-center col-num text-violet-600 dark:text-violet-400">{fmtMoney(salesSummary.staffFood)}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div className="table-scroll overflow-x-auto">
-            <table className="dash-tbl">
-              <thead>
-                <tr>
-                  {['Staff advances', 'Delivery', 'Tips', 'Pay In', 'Pay Out', 'Expense cash', 'Net sales'].map(h => (
-                    <th key={h} className="col-center">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td className="col-center col-num text-fuchsia-600 dark:text-fuchsia-400">{fmtMoney(salesSummary.staffAdvances)}</td>
-                  <td className="col-center col-num text-orange-600 dark:text-orange-400">{fmtMoney(salesSummary.deliveryCharges)}</td>
-                  <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.tips)}</td>
-                  <td className="col-center col-num text-emerald-600 dark:text-emerald-400">{fmtMoney(salesSummary.payIn)}</td>
-                  <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.payOut)}</td>
-                  <td className="col-center col-num text-amber-600 dark:text-amber-400">{fmtMoney(salesSummary.cashExpenses)}</td>
-                  <td className="col-center col-num font-bold text-blue-700 dark:text-blue-300">{fmtMoney(salesSummary.netSales)}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p className="text-xs text-[var(--color-text-muted)]">
-            Expense cash is for the selected date only. Net sales = total sales − pay out − cash expense − delivery − tips − staff advances.
-          </p>
-        </div>
-      </Panel>
-      */}
 
       <div className="flex flex-col gap-4 min-w-0">
         <Panel title={`Staff Advances · ${selectedDate}`} icon={HandCoins}>
