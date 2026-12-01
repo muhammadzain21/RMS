@@ -287,12 +287,13 @@ export default function DayClose() {
  // Left at counter defaults to counted minus handover; stays editable
  useEffect(() => { setLeftAtCounter(Math.max(0, Number(countedCash || 0) - Math.max(0, Number(handoverAmt || 0)))) }, [countedCash, handoverAmt])
 
- // Closing cash = drawer expected; cash tips + delivery are cash utilization
- // (waiter / rider). Only tips collected in cash leave the drawer (bank/card tips do not).
- // Bank expenses are excluded. Staff food is not subtracted. Handover is after count.
+ // Closing cash = drawer expected; cash tips + delivery + staff food are cash utilization.
+ // Only tips collected in cash leave the drawer (bank/card tips do not).
+ // Bank expenses are excluded. Handover is after count.
+ const staffFoodTotal = staffSales + complimentarySales
  const expectedCash = useMemo(
-  () => openingCash + cashSales - returns + payIns - payOuts - expenses - cashTipsTotal - deliveryTotal,
-  [openingCash, cashSales, returns, payIns, payOuts, expenses, cashTipsTotal, deliveryTotal],
+  () => openingCash + cashSales - returns + payIns - payOuts - expenses - cashTipsTotal - deliveryTotal - staffFoodTotal,
+  [openingCash, cashSales, returns, payIns, payOuts, expenses, cashTipsTotal, deliveryTotal, staffFoodTotal],
  )
  const variance = useMemo(() => Number(countedCash||0) - expectedCash, [countedCash, expectedCash])
 
@@ -862,7 +863,7 @@ export default function DayClose() {
    PKR {expectedCash.toLocaleString()}
   </div>
   <p className="mt-1.5 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
-   Closing cash = Opening + Cash sales − Returns + Pay In − Pay Out − Expense cash − Cash tips − Delivery (split cash/card/bank legs counted separately)
+   Closing cash = Opening + Cash sales − Returns + Pay In − Pay Out − Expense cash − Cash tips − Delivery − Staff food (split cash/card/bank legs counted separately)
   </p>
  </div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Counted Cash</label><div className="relative"><span className="absolute left-3 top-2 text-gray-500 dark:text-gray-400 font-medium">PKR</span><input type="number" min="0" value={countedCash} onChange={e=>setCountedCash(e.target.value)} className="w-full pl-12 pr-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-emerald-500" placeholder="Enter counted amount" /></div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Variance</label><div className={`px-3 py-2 border rounded-lg bg-gray-50 dark:bg-gray-800 border-gray-700 font-bold ${variance !== 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
  {variance > 0 ? '+' : ''}PKR {variance.toLocaleString()}
