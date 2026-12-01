@@ -279,22 +279,30 @@ export default function Dashboard() {
     let tipsFromSales = 0
     let deliveryFromSales = 0
     let discount = 0
+    let grossSale = 0 // items before discount (excludes delivery / tips)
     let cashSales = 0
     let cardSales = 0
     let bankSales = 0
     let foodpandaSales = 0
     let staffFood = 0
     daySales.forEach(s => {
-      total += num(s.total)
-      tipsFromSales += Math.max(0, num(s.tipAmount))
-      deliveryFromSales += Math.max(0, num(s.deliveryAmt || s.deliveryCharges))
-      discount += Math.max(0, num(s.billDiscount || s.discount || 0) + num(s.itemsDiscount || 0))
+      const delivery = Math.max(0, num(s.deliveryAmt || s.deliveryCharges))
+      const tip = Math.max(0, num(s.tipAmount))
+      const disc = Math.max(0, num(s.billDiscount || s.discount || 0) + num(s.itemsDiscount || 0))
+      const billTotal = num(s.total) // stored bill: items after discount + delivery
+      const itemsAfterDisc = Math.max(0, billTotal - delivery)
+      total += billTotal
+      tipsFromSales += tip
+      deliveryFromSales += delivery
+      discount += disc
+      // Gross sale = item prices before any discount
+      grossSale += itemsAfterDisc + disc
       const isFp = (() => {
         const t = String(s.orderType || '').trim().toLowerCase()
         return t === 'foodpanda' || t === 'food panda' || t === 'drive-thru' || t === 'drivethru'
           || paymentBucket(s) === 'foodpanda'
       })()
-      if (isFp) foodpandaSales += num(s.total)
+      if (isFp) foodpandaSales += billTotal
       else {
         cashSales += saleTenderAmt(s, 'cash')
         cardSales += saleTenderAmt(s, 'card')
@@ -356,12 +364,13 @@ export default function Dashboard() {
     const grossVsNet = total - netSales
     // Cash summary net = gross cash sales − discount − delivery − tips − advances − cash expense − pay out + pay in
     const cashNetSales = cashSales - discount - deliveryCharges - tips - staffAdvances - cashExpenses - payOut + payIn
-    // Gross sales card: net = gross − discount − delivery − tips
-    const grossNetSales = total - discount - deliveryCharges - tips
+    // Gross sales: net = (gross items − discount) + delivery + tips  (same idea as Sales History net amount)
+    const grossNetSales = grossSale - discount + deliveryCharges + tips
     const billSize = transactions ? total / transactions : 0
     return {
       transactions,
       total,
+      grossSale,
       billSize,
       cashSales,
       cardSales,
@@ -903,7 +912,7 @@ export default function Dashboard() {
         reportTable({
           headers: ['Gross sale', 'Discount', 'Delivery', 'Tips', 'Net sales'],
           rows: [[
-            fmt(ss.total),
+            fmt(ss.grossSale),
             fmt(ss.discount),
             fmt(ss.deliveryCharges),
             fmt(ss.tips),
@@ -1037,7 +1046,7 @@ export default function Dashboard() {
         ['Sales Summary', 'Pay Out', p.salesSummary.payOut].map(v => `"${v}"`).join(','),
         ['Sales Summary', 'Expense cash', p.salesSummary.cashExpenses].map(v => `"${v}"`).join(','),
         ['Sales Summary', 'Net sales', p.salesSummary.netSales].map(v => `"${v}"`).join(','),
-        ['Gross Sales', 'Gross sale', p.salesSummary.total].map(v => `"${v}"`).join(','),
+        ['Gross Sales', 'Gross sale', p.salesSummary.grossSale].map(v => `"${v}"`).join(','),
         ['Gross Sales', 'Discount', p.salesSummary.discount].map(v => `"${v}"`).join(','),
         ['Gross Sales', 'Delivery', p.salesSummary.deliveryCharges].map(v => `"${v}"`).join(','),
         ['Gross Sales', 'Tips', p.salesSummary.tips].map(v => `"${v}"`).join(','),
@@ -1188,7 +1197,7 @@ export default function Dashboard() {
               </thead>
               <tbody>
                 <tr>
-                  <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.total)}</td>
+                  <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.grossSale)}</td>
                   <td className="col-center col-num text-amber-700 dark:text-amber-400">{fmtMoney(salesSummary.discount)}</td>
                   <td className="col-center col-num text-orange-600 dark:text-orange-400">{fmtMoney(salesSummary.deliveryCharges)}</td>
                   <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.tips)}</td>
@@ -1198,7 +1207,7 @@ export default function Dashboard() {
             </table>
           </div>
           <p className="text-xs text-[var(--color-text-muted)]">
-            Net sales = gross sale − discount − delivery − tips.
+            Net sales = gross sale − discount + delivery + tips.
           </p>
         </div>
       </Panel>

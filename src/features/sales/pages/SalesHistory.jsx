@@ -188,10 +188,10 @@ export default function SalesHistory() {
   const serviceAmt = Number(s.serviceAmt || 0)
   return Math.max(0, subtotal - itemsDiscount - billDiscount + taxAmt + serviceAmt + deliveryAmt)
  })()
- // Sale Amount = total paid on bill (Net total + tip collected with the sale)
- const saleTotal = Math.max(0, billNet + tipAmount)
- // Net Amount = paid total minus delivery charges and tips
- const netAmount = Math.max(0, saleTotal - deliveryAmt - tipAmount)
+ // Sale Amount = items bill only (stored total includes delivery; tip is separate)
+ const saleTotal = Math.max(0, billNet - deliveryAmt)
+ // Net Amount = sale amount + delivery + tips
+ const netAmount = Math.max(0, saleTotal + deliveryAmt + tipAmount)
  // Check if this sale has a return recorded
  const hasReturn = (state.returns || []).some(r => r.saleId === s.id)
  return ({
@@ -204,9 +204,9 @@ export default function SalesHistory() {
  : (s.billNo ? `BILL-${s.billNo}` : `BILL-${String(state.sales.length - idx).padStart(5,'0')}`),
  soldBy: s.soldBy ?? '-',
  customer: customerText(s.customer),
- // Sale Amount = bill Net total + tip (what was paid)
+ // Sale Amount = items price (no delivery / tips)
  saleTotal,
- // Net Amount = sale amount − delivery − tips
+ // Net Amount = sale amount + delivery + tips
  netAmount,
  deliveryAmt,
  tipAmount,
