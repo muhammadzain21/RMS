@@ -290,37 +290,34 @@ router.get('/', async (req, res, next) => {
     activity.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
 
     const saleAmt = (x) => money(x.total ?? x.totalAmount)
-    const isFoodpanda = (x) => {
-      const t = String(x.orderType || '').trim().toLowerCase()
-      return t === 'foodpanda' || t === 'food panda' || t === 'drive-thru' || t === 'drivethru'
-    }
-    const pm = (x) => String(x.paymentMethod || 'cash').toLowerCase()
-    const tenderAmt = (sale, methods) => {
-      const want = new Set((Array.isArray(methods) ? methods : [methods]).map(m => String(m).toLowerCase()))
-      const pays = Array.isArray(sale?.payments) ? sale.payments : null
-      if (pays?.length) {
-        return pays
-          .filter(p => want.has(String(p.method || '').toLowerCase()))
-          .reduce((a, p) => a + Number(p.amount || 0), 0)
-      }
-      return want.has(pm(sale)) ? saleAmt(sale) : 0
-    }
-    const hasTender = (sale, methods) => tenderAmt(sale, methods) > 0
+    const {
+      saleTenderAmt: tenderAmt,
+      saleTenderBillAmt: tenderBillAmt,
+      saleTenderTipAmt: tenderTipAmt,
+      hasSaleTender: hasTender,
+      isFoodpandaSale: isFoodpanda,
+      formatSalePaymentMode,
+    } = await import('../utils/saleTenders.js')
 
-    const cashSalesRows = (sales || []).filter(x => hasTender(x, 'cash') && !isFoodpanda(x))
+    // Include Foodpanda order type when paid in cash/card/bank — only Foodpanda tender is FP sales
+    const cashSalesRows = (sales || []).filter(x => hasTender(x, 'cash'))
     const cardSalesRows = (sales || []).filter(x => hasTender(x, 'card'))
     const bankSalesRows = (sales || []).filter(x => hasTender(x, ['bank', 'online']))
     const foodpandaSalesRows = (sales || []).filter(isFoodpanda)
     const staffSalesRows = (sales || []).filter(x => hasTender(x, ['staff', 'complimentary', 'personal']))
 
-    const sumRows = (rows) => rows.reduce((s, x) => s + saleAmt(x), 0)
     const salesTotal = (sales || []).reduce((s, x) => s + saleAmt(x), 0)
-    // For split bills, sum only the matching tender amount (not full sale total)
-    const salesCash = (sales || []).filter(x => !isFoodpanda(x)).reduce((s, x) => s + tenderAmt(x, 'cash'), 0)
-    const salesCard = (sales || []).reduce((s, x) => s + tenderAmt(x, 'card'), 0)
-    const salesBank = (sales || []).reduce((s, x) => s + tenderAmt(x, ['bank', 'online']), 0)
-    const salesFoodpanda = sumRows(foodpandaSalesRows)
-    const salesStaff = (sales || []).reduce((s, x) => s + tenderAmt(x, ['staff', 'complimentary', 'personal']), 0)
+    // Split bills: sum only the matching tender leg (cash includes cash-tip collection)
+    const salesCash = (sales || []).reduce((s, x) => s + tenderAmt(x, 'cash'), 0)
+    const salesCard = (sales || []).reduce((s, x) => s + tenderBillAmt(x, 'card'), 0)
+    const salesBank = (sales || []).reduce((s, x) => s + tenderBillAmt(x, ['bank', 'online']), 0)
+    const salesFoodpanda = (sales || []).reduce((s, x) => {
+      const fp = tenderBillAmt(x, 'foodpanda')
+      if (fp > 0) return s + fp
+      return isFoodpanda(x) ? s + saleAmt(x) : s
+    }, 0)
+    const salesStaff = (sales || []).reduce((s, x) => s + tenderBillAmt(x, ['staff', 'complimentary', 'personal']), 0)
+    const cashTipsOnly = (sales || []).reduce((s, x) => s + tenderTipAmt(x, 'cash'), 0)
 
     const payInRows = (payMoves || []).filter(p => String(p.type).toUpperCase() === 'IN')
     const payOutRows = (payMoves || []).filter(p => String(p.type).toUpperCase() === 'OUT')
@@ -352,11 +349,11 @@ router.get('/', async (req, res, next) => {
     const deliveryTotal = deliveryFromSales > 0 ? deliveryFromSales : deliveryPayOutTotal
     const supplierPayTotal = (warehousePayments || []).reduce((s, p) => s + money(p.amount), 0)
     const openingCash = money(myOpening?.openingCash)
-    // Cash sales tenders may include tip; tip + delivery are utilized out of the drawer
+    // Cash sales may include cash tips; only cash tips leave the drawer (not bank/card tips)
     const expectedDrawer =
-      openingCash + salesCash + payIn - payOut - expenseCashTotal - tipsTotal - deliveryTotal
+      openingCash + salesCash + payIn - payOut - expenseCashTotal - cashTipsOnly - deliveryTotal
     const cashCollected = openingCash + salesCash + payIn
-    const cashUtilized = tipsTotal + deliveryTotal + expenseCashTotal + payOut
+    const cashUtilized = cashTipsOnly + deliveryTotal + expenseCashTotal + payOut
     const cashRemaining = expectedDrawer
 
     const customerText = (c) => {
@@ -364,34 +361,8 @@ router.get('/', async (req, res, next) => {
       if (typeof c === 'string') return c
       return c.name || c.phone || ''
     }
-    const paymentLabel = (s) => {
-      const pays = Array.isArray(s.payments) ? s.payments.filter(p => Number(p?.amount || 0) > 0) : []
-      if (pays.length > 1) {
-        return pays.map(p => {
-          const m = String(p.method || '').toUpperCase()
-          const amt = Number(p.amount || 0)
-          if (m === 'BANK') return `BANK ${amt}`
-          if (m === 'CARD') return `CARD ${amt}`
-          if (m === 'STAFF') return `STAFF ${amt}`
-          if (m === 'FOODPANDA') return `FOODPANDA ${amt}`
-          return `${m || 'PAY'} ${amt}`
-        }).join(' + ')
-      }
-      const method = String(s.paymentMethod || 'cash').toUpperCase()
-      if (method === 'BANK') {
-        const ch = {
-          bank_account: 'BANK ACCOUNT', jazzcash: 'JAZZCASH', easypaisa: 'EASYPAISA',
-          sadapay: 'SADAPAY', nayapay: 'NAYAPAY', raast: 'RAAST', upaisa: 'UPAISA', zindigi: 'ZINDIGI',
-        }[String(s.bankChannel || '').toLowerCase()] || 'TRANSFER'
-        return `BANK (${ch}${s.bankLast4 ? ` ····${s.bankLast4}` : ''})`
-      }
-      if (method === 'CARD') return `CARD${s.bankLast4 ? ` ····${s.bankLast4}` : ''}`
-      if (method === 'STAFF') return `STAFF (${s.staffName || 'Member'})`
-      if (method === 'COMPLIMENTARY' || method === 'PERSONAL') return 'PERSONAL'
-      if (method === 'SPLIT') return 'SPLIT'
-      return method
-    }
-    const mapSale = (s) => {
+    const paymentLabel = (s) => formatSalePaymentMode(s)
+    const mapSale = (s, tenderFocus = null) => {
       const orderType = s.orderType || ''
       const net = saleAmt(s)
       const saleTotal = (() => {
@@ -399,6 +370,14 @@ router.get('/', async (req, res, next) => {
         if (sub > 0) return sub
         return net
       })()
+      const cashAmt = tenderAmt(s, 'cash')
+      const cardAmt = tenderBillAmt(s, 'card')
+      const bankAmt = tenderBillAmt(s, ['bank', 'online'])
+      // When listing under a tender table, show that leg's amount as net so footers match widgets
+      const focusAmt = tenderFocus === 'cash' ? cashAmt
+        : tenderFocus === 'card' ? cardAmt
+        : tenderFocus === 'bank' ? bankAmt
+        : null
       return {
         id: String(s._id || ''),
         at: s.createdAt,
@@ -412,11 +391,14 @@ router.get('/', async (req, res, next) => {
         waiterName: s.waiterName || s.waiter || '',
         riderId: s.riderId || '',
         riderName: s.riderName || s.rider || '',
-        saleTotal,
-        netAmount: net,
-        total: net,
+        saleTotal: focusAmt != null && focusAmt > 0 ? focusAmt : saleTotal,
+        netAmount: focusAmt != null && focusAmt > 0 ? focusAmt : net,
+        total: focusAmt != null && focusAmt > 0 ? focusAmt : net,
         deliveryAmt: Math.max(0, Number(s.deliveryAmt || s.deliveryCharges || 0)),
         tipAmount: Math.max(0, Number(s.tipAmount || 0)),
+        cashAmt,
+        cardAmt,
+        bankAmt,
         paymentMethod: paymentLabel(s),
         paymentMethodRaw: s.paymentMethod || 'cash',
         payments: Array.isArray(s.payments) ? s.payments : [],
@@ -468,6 +450,7 @@ router.get('/', async (req, res, next) => {
         expensesApproved: expenseModuleApproved,
         expensesAll: expenseModuleTotal,
         tips: tipsTotal,
+        cashTips: cashTipsOnly,
         deliveryCharges: deliveryTotal,
         cashCollected,
         cashUtilized,
@@ -478,7 +461,7 @@ router.get('/', async (req, res, next) => {
         expectedDrawer,
         utilization: {
           cashCollected,
-          tips: tipsTotal,
+          tips: cashTipsOnly,
           deliveryCharges: deliveryTotal,
           cashExpenses: expenseCashTotal,
           payOut,
@@ -494,12 +477,12 @@ router.get('/', async (req, res, next) => {
           userName: o.userName || '',
           note: o.note || '',
         })),
-        sales: (sales || []).map(mapSale),
-        cashSales: cashSalesRows.map(mapSale),
-        cardSales: cardSalesRows.map(mapSale),
-        bankSales: bankSalesRows.map(mapSale),
-        foodpandaSales: foodpandaSalesRows.map(mapSale),
-        staffSales: staffSalesRows.map(mapSale),
+        sales: (sales || []).map(s => mapSale(s)),
+        cashSales: cashSalesRows.map(s => mapSale(s, 'cash')),
+        cardSales: cardSalesRows.map(s => mapSale(s, 'card')),
+        bankSales: bankSalesRows.map(s => mapSale(s, 'bank')),
+        foodpandaSales: foodpandaSalesRows.map(s => mapSale(s)),
+        staffSales: staffSalesRows.map(s => mapSale(s)),
         payIn: payInRows.map(mapPay),
         // Manual pay outs only — tip/delivery shown as utilization, not Pay Out rows
         payOut: manualPayOutRows.map(mapPay),

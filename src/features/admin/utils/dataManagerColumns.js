@@ -423,7 +423,7 @@ export function getColumnsForCollection(collectionName, sampleRows = [], ctx = {
       { key: 'expenses', label: 'Expense cash', get: (d) => fmtPkr(d.expenses) },
       { key: 'tips', label: 'Tips', get: (d) => fmtPkr(d.tips) },
       { key: 'deliveryCharges', label: 'Delivery', get: (d) => fmtPkr(d.deliveryCharges) },
-      { key: 'expectedCash', label: 'Expected', get: (d) => fmtPkr(d.expectedCash) },
+      { key: 'expectedCash', label: 'Closing cash', get: (d) => fmtPkr(d.expectedCash) },
       { key: 'countedCash', label: 'Counted', get: (d) => fmtPkr(d.countedCash) },
       { key: 'variance', label: 'Variance', get: (d) => fmtPkr(d.variance) },
       { key: 'waterMeterReading', label: 'Water' },

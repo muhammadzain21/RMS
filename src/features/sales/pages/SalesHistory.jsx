@@ -13,10 +13,12 @@ import Pagination from '@shared/components/Pagination.jsx'
 import OrderViewDialog from '@features/sales/components/OrderViewDialog.jsx'
 import { recordDateTime } from '@shared/utils/dateUtils.js'
 import { createLineTotal, computeCategoryAwareSubtotal } from '@features/sales/utils/cartUtils.js'
+import { saleTenderAmt, saleTenderBillAmt, saleTenderTipAmt, hasSaleTender } from '@shared/utils/saleTenders.js'
 
-export default function SalesHistory() {
+ export default function SalesHistory() {
  const { state, dispatch, businessDate } = useData()
- const { token } = useAuth()
+ const { token, user } = useAuth()
+ const canDeleteSale = user?.role === 'Admin' || user?.role === 'SuperAdmin' || !!user?.isHq
  const { from: fromDate, setFrom: setFromDate, to: toDate, setTo: setToDate } = useBusinessDateFilter()
  const [search, setSearch] = useState('')
  const [paymentFilter, setPaymentFilter] = useState('')
@@ -189,9 +191,23 @@ export default function SalesHistory() {
   return Math.max(0, subtotal - itemsDiscount - billDiscount + taxAmt + serviceAmt + deliveryAmt)
  })()
  // Sale Amount = items bill only (stored total includes delivery; tip is separate)
- const saleTotal = Math.max(0, billNet - deliveryAmt)
+ let saleTotal = Math.max(0, billNet - deliveryAmt)
  // Net Amount = sale amount + delivery + tips
- const netAmount = Math.max(0, saleTotal + deliveryAmt + tipAmount)
+ let netAmount = Math.max(0, saleTotal + deliveryAmt + tipAmount)
+ let rowDelivery = deliveryAmt
+ let rowTip = tipAmount
+ // When filtered by tender, show only that method's share (split cash = cash leg only)
+ const tenderFilter = String(paymentFilter || '').toLowerCase()
+ if (tenderFilter === 'cash' || tenderFilter === 'card' || tenderFilter === 'bank' || tenderFilter === 'foodpanda') {
+  const methods = tenderFilter === 'bank' ? ['bank', 'online'] : tenderFilter
+  const billShare = saleTenderBillAmt(s, methods)
+  const tipShare = tenderFilter === 'cash' ? saleTenderTipAmt(s, 'cash') : 0
+  const collected = saleTenderAmt(s, methods)
+  saleTotal = billShare
+  rowDelivery = 0
+  rowTip = tipShare
+  netAmount = collected > 0 ? collected : billShare
+ }
  // Check if this sale has a return recorded
  const hasReturn = (state.returns || []).some(r => r.saleId === s.id)
  return ({
@@ -204,12 +220,12 @@ export default function SalesHistory() {
  : (s.billNo ? `BILL-${s.billNo}` : `BILL-${String(state.sales.length - idx).padStart(5,'0')}`),
  soldBy: s.soldBy ?? '-',
  customer: customerText(s.customer),
- // Sale Amount = items price (no delivery / tips)
+ // Sale Amount = items price (no delivery / tips); tender filter → that leg only
  saleTotal,
- // Net Amount = sale amount + delivery + tips
+ // Net Amount = sale amount + delivery + tips; tender filter → that leg only
  netAmount,
- deliveryAmt,
- tipAmount,
+ deliveryAmt: rowDelivery,
+ tipAmount: rowTip,
  paymentMethod: (() => {
  const pays = Array.isArray(s.payments) ? s.payments.filter(p => Number(p?.amount || 0) > 0) : []
  if (pays.length > 1 || String(s.paymentMethod || '').toLowerCase() === 'split') {
@@ -256,24 +272,15 @@ export default function SalesHistory() {
  const d = r.detail
  return s + Number(d?.taxAmt || 0) + Number(d?.serviceAmt || 0)
  }, 0))
- const tenderAmt = (sale, methods) => {
-  const want = new Set((Array.isArray(methods) ? methods : [methods]).map(m => String(m).toLowerCase()))
-  const pays = Array.isArray(sale?.payments) ? sale.payments : null
-  if (pays?.length) {
-   return pays.filter(p => want.has(String(p.method || '').toLowerCase())).reduce((a, p) => a + Number(p.amount || 0), 0)
-  }
-  const pm = String(sale?.paymentMethod || 'cash').toLowerCase()
-  return want.has(pm) ? Number(sale.total ?? sale.totalAmount ?? 0) : 0
- }
- const hasTender = (sale, methods) => tenderAmt(sale, methods) > 0
- // By payment method — split bills count toward each tender used
- const cashSales = list.filter(r => hasTender(r.detail, 'cash'))
- const cardSales = list.filter(r => hasTender(r.detail, ['card', 'bank', 'online']))
+ // By payment method — split bills count each tender leg separately
+ const cashSales = list.filter(r => hasSaleTender(r.detail, 'cash'))
+ const cardSales = list.filter(r => hasSaleTender(r.detail, 'card'))
+ const bankSales = list.filter(r => hasSaleTender(r.detail, ['bank', 'online']))
  const personalSales = list.filter(r => {
  const p = (r.detail?.paymentMethod || '').toUpperCase()
- return p === 'COMPLIMENTARY' || p === 'PERSONAL'
+ return p === 'COMPLIMENTARY' || p === 'PERSONAL' || hasSaleTender(r.detail, 'complimentary')
  })
- const staffSales = list.filter(r => hasTender(r.detail, 'staff'))
+ const staffSales = list.filter(r => hasSaleTender(r.detail, 'staff'))
  // By order type
  const dineInCount = list.filter(r => (r.orderType || '').toLowerCase() === 'dine-in').length
  const takeAwayCount = list.filter(r => (r.orderType || '').toLowerCase() === 'take-away' || (r.orderType || '').toLowerCase() === 'takeaway').length
@@ -283,13 +290,15 @@ export default function SalesHistory() {
  totalRevenue,
  totalDiscount: Math.max(0, totalSaleAmount - list.reduce((s, r) => s + Number(r.netAmount || 0) - Number(r.detail?.taxAmt || 0) - Number(r.detail?.serviceAmt || 0), 0)),
  cashCount: cashSales.length,
- cashAmount: list.reduce((s, r) => s + tenderAmt(r.detail, 'cash'), 0),
+ cashAmount: list.reduce((s, r) => s + saleTenderAmt(r.detail, 'cash'), 0),
  cardCount: cardSales.length,
- cardAmount: list.reduce((s, r) => s + tenderAmt(r.detail, ['card', 'bank', 'online']), 0),
+ cardAmount: list.reduce((s, r) => s + saleTenderBillAmt(r.detail, 'card'), 0),
+ bankCount: bankSales.length,
+ bankAmount: list.reduce((s, r) => s + saleTenderBillAmt(r.detail, ['bank', 'online']), 0),
  personalCount: personalSales.length,
  personalAmount: personalSales.reduce((s, r) => s + Number(r.netAmount || 0), 0),
  staffCount: staffSales.length,
- staffAmount: list.reduce((s, r) => s + tenderAmt(r.detail, 'staff'), 0),
+ staffAmount: list.reduce((s, r) => s + saleTenderBillAmt(r.detail, 'staff'), 0),
  dineInCount,
  takeAwayCount,
  deliveryCount,
@@ -399,7 +408,7 @@ export default function SalesHistory() {
  Print
  </button>
  ) },
- { label: 'Delete', key: 'actions', render: r => (
+ ...(canDeleteSale ? [{ label: 'Delete', key: 'actions', render: r => (
  <button
  onClick={() => {
  if (closedDates.has(r.date)) return
@@ -411,7 +420,7 @@ export default function SalesHistory() {
  disabled={closedDates.has(r.date)}
  className="px-2 py-1 text-xs rounded bg-rose-500 text-white hover:bg-rose-600 disabled:opacity-50"
  >Delete</button>
- ) },
+ ) }] : []),
  ]
 
  const buildSalesHistoryReport = () => {
@@ -443,7 +452,8 @@ export default function SalesHistory() {
  { label: 'Total Revenue', amount: 'PKR ' + money(stats.totalRevenue) },
  { label: 'Total Discount', amount: 'PKR ' + money(stats.totalDiscount) },
  { label: 'Cash Sales', amount: `${stats.cashCount} / PKR ${money(stats.cashAmount)}` },
- { label: 'Bank / Card', amount: `${stats.cardCount} / PKR ${money(stats.cardAmount)}` },
+ { label: 'Card Sales', amount: `${stats.cardCount} / PKR ${money(stats.cardAmount)}` },
+ { label: 'Bank Sales', amount: `${stats.bankCount} / PKR ${money(stats.bankAmount)}` },
  { label: 'Personal', amount: `${stats.personalCount} / PKR ${money(stats.personalAmount)}` },
  { label: 'Staff', amount: `${stats.staffCount} / PKR ${money(stats.staffAmount)}` },
  { label: 'Dine-in', amount: String(stats.dineInCount) },
@@ -597,13 +607,13 @@ export default function SalesHistory() {
   </div>
  </div><div className="border-2 border-indigo-300 dark:border-indigo-800 rounded-xl overflow-x-auto shadow-sm"><table className="min-w-full text-sm"><thead className="bg-gradient-to-r from-gray-100 to-gray-50 dark:from-gray-800 dark:to-gray-900"><tr><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Date</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Bill Number</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Customer</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Order Type</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Table</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Waiter</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Rider</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Sale Amount</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Delivery Charges</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Waiter Tip</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Net Amount</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Payment Mode</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Status</th><th className="text-left p-3 font-semibold text-gray-700 dark:text-gray-300">Delivery Date</th><th className="text-center p-3 font-semibold text-gray-700 dark:text-gray-300">Actions</th></tr></thead><tbody>
  {paginatedRows.map(r => (
- <tr key={r.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"><td className="p-3 text-gray-700 dark:text-gray-300 whitespace-nowrap">{r.dateTime || r.date}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.billNo}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.customer}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.orderType}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.tableNo}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.waiterName}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.riderName}</td><td className="p-3 text-gray-700 dark:text-gray-300">PKR {Number(r.saleTotal).toLocaleString()}</td><td className="p-3 text-gray-700 dark:text-gray-300">{Number(r.deliveryAmt || 0) > 0 ? `PKR ${Number(r.deliveryAmt).toLocaleString()}` : '—'}</td><td className="p-3 text-gray-700 dark:text-gray-300">{Number(r.tipAmount || 0) > 0 ? `PKR ${Number(r.tipAmount).toLocaleString()}` : '—'}</td><td className="p-3 text-gray-700 dark:text-gray-300">PKR {Number(r.netAmount).toLocaleString()}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.paymentMethod}</td><td className="p-3"><span className={`px-2 py-1 rounded-full text-xs font-medium ${r.status === 'Returned' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'}`}>{r.status}</span></td><td className="p-3 text-gray-600 dark:text-gray-400">{r.deliveryDate}</td><td className="p-3 text-center"><div className="flex items-center justify-center gap-2"><button onClick={() => setViewSale(r)} className="px-2 py-1 text-xs rounded bg-indigo-500 text-white hover:bg-indigo-600" title="View Order Details">View</button><button onClick={() => reprintSale(r)} className="px-2 py-1 text-xs rounded bg-blue-500 text-white hover:bg-blue-600" title="Reprint Receipt">Print</button><button onClick={() => {
+ <tr key={r.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"><td className="p-3 text-gray-700 dark:text-gray-300 whitespace-nowrap">{r.dateTime || r.date}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.billNo}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.customer}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.orderType}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.tableNo}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.waiterName}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.riderName}</td><td className="p-3 text-gray-700 dark:text-gray-300">PKR {Number(r.saleTotal).toLocaleString()}</td><td className="p-3 text-gray-700 dark:text-gray-300">{Number(r.deliveryAmt || 0) > 0 ? `PKR ${Number(r.deliveryAmt).toLocaleString()}` : '—'}</td><td className="p-3 text-gray-700 dark:text-gray-300">{Number(r.tipAmount || 0) > 0 ? `PKR ${Number(r.tipAmount).toLocaleString()}` : '—'}</td><td className="p-3 text-gray-700 dark:text-gray-300">PKR {Number(r.netAmount).toLocaleString()}</td><td className="p-3 text-gray-600 dark:text-gray-400">{r.paymentMethod}</td><td className="p-3"><span className={`px-2 py-1 rounded-full text-xs font-medium ${r.status === 'Returned' ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'}`}>{r.status}</span></td><td className="p-3 text-gray-600 dark:text-gray-400">{r.deliveryDate}</td> <td className="p-3 text-center"><div className="flex items-center justify-center gap-2"><button onClick={() => setViewSale(r)} className="px-2 py-1 text-xs rounded bg-indigo-500 text-white hover:bg-indigo-600" title="View Order Details">View</button><button onClick={() => reprintSale(r)} className="px-2 py-1 text-xs rounded bg-blue-500 text-white hover:bg-blue-600" title="Reprint Receipt">Print</button>{canDeleteSale && (<button onClick={() => {
  if (closedDates.has(r.date)) return
  setDeleteTarget({ id: r.id, date: r.date, billNo: r.billNo })
  setDeleteKey('')
  setDeleteErr('')
  setDeleteOpen(true)
- }} disabled={closedDates.has(r.date)} className="px-2 py-1 text-xs rounded bg-rose-500 text-white hover:bg-rose-600 disabled:opacity-50">Delete</button></div></td></tr>
+ }} disabled={closedDates.has(r.date)} className="px-2 py-1 text-xs rounded bg-rose-500 text-white hover:bg-rose-600 disabled:opacity-50">Delete</button>)}</div></td></tr>
  ))}
  {!rows.length && (
  <tr><td colSpan={15} className="p-8 text-center text-gray-500 dark:text-gray-400"><div className="text-4xl mb-2"></div><div>No sales found</div></td></tr>
@@ -659,8 +669,8 @@ export default function SalesHistory() {
  onClose={() => setViewSale(null)}
  />
 
- {/* Delete Sale Modal */}
- {deleteOpen && (
+ {/* Delete Sale Modal (admin only) */}
+ {canDeleteSale && deleteOpen && (
  <><div className="fixed inset-0 bg-black/40 z-50" onClick={() => { if (!deleteBusy) setDeleteOpen(false) }} /><div className="fixed inset-0 z-50 flex items-center justify-center"><div className="w-full max-w-md bg-white dark:bg-gray-900 border rounded shadow-xl p-4"><div className="text-lg font-semibold mb-1">Delete Sale</div><div className="text-sm text-gray-600 mb-3">This will restore inventory. Bill: <span className="font-medium">{deleteTarget?.billNo || '-'}</span></div><label className="block text-sm"><span>Sale Delete Key</span><input
  type="password"
  value={deleteKey}

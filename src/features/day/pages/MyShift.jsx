@@ -17,6 +17,7 @@ import { wrapReportDoc, reportSummary, reportSec, reportTable, previewHtmlReport
 import { THERMAL_SLIP_CSS, PROFESSIONAL_SLIP_CSS, openSlipPreviewDialog, printSaleReceiptUtil } from '@features/sales/utils/printUtils.js'
 import OrderViewDialog from '@features/sales/components/OrderViewDialog.jsx'
 import { recordDateTime } from '@shared/utils/dateUtils.js'
+import { formatSalePaymentMode } from '@shared/utils/saleTenders.js'
 
 function api() {
   return (typeof window !== 'undefined' && window.API_BASE) || import.meta.env.VITE_API_BASE || 'http://localhost:5000'
@@ -287,17 +288,17 @@ export default function MyShift() {
       icon: ArrowLeftRight,
       iconColor: 'bg-cyan-600',
     },
-    { title: 'Expected drawer', value: `PKR ${money(summary.expectedDrawer)}`, icon: TrendingUp, iconColor: 'bg-slate-700' },
+    { title: 'Closing cash', value: `PKR ${money(summary.expectedDrawer)}`, icon: TrendingUp, iconColor: 'bg-slate-700' },
   ]), [summary])
 
   // Utilization row — also 4 across
   const chargeWidgets = useMemo(() => ([
-    { title: 'Tips', value: `PKR ${money(summary.tips)}`, icon: HandCoins, iconColor: 'bg-rose-600' },
+    { title: 'Tips', value: `PKR ${money(summary.cashTips ?? summary.tips)}`, icon: HandCoins, iconColor: 'bg-rose-600' },
     { title: 'Charges', value: `PKR ${money(summary.deliveryCharges)}`, icon: Truck, iconColor: 'bg-orange-500' },
     { title: 'Expense cash', value: `PKR ${money(summary.expensesCash ?? summary.expenses)}`, icon: Receipt, iconColor: 'bg-amber-500' },
     {
       title: 'Cash utilized',
-      value: `PKR ${money((Number(summary.tips) || 0) + (Number(summary.deliveryCharges) || 0) + (Number(summary.expensesCash ?? summary.expenses) || 0) + (Number(summary.payOut) || 0))}`,
+      value: `PKR ${money((Number(summary.cashTips ?? summary.tips) || 0) + (Number(summary.deliveryCharges) || 0) + (Number(summary.expensesCash ?? summary.expenses) || 0) + (Number(summary.payOut) || 0))}`,
       icon: TrendingUp,
       iconColor: 'bg-slate-600',
     },
@@ -429,8 +430,9 @@ export default function MyShift() {
         total: Number(s.total ?? s.totalAmount ?? 0),
         deliveryAmt: Number(s.deliveryAmt || s.deliveryCharges || 0),
         tipAmount: Number(s.tipAmount || 0),
-        paymentMethod: s.paymentMethod || 'cash',
+        paymentMethod: formatSalePaymentMode(s),
         paymentMethodRaw: s.paymentMethod || 'cash',
+        payments: Array.isArray(s.payments) ? s.payments : [],
         status: 'Paid',
         deliveryDate: s.deliveryDate || s.date || date,
       }))
@@ -446,10 +448,21 @@ export default function MyShift() {
             ...(tables.foodpandaSales || []),
             ...(tables.staffSales || []),
           ]
-      for (const r of [...apiRows, ...localSaleRows]) {
+      // Local first, API second — keep detailed payment labels if either side has them
+      for (const r of [...localSaleRows, ...apiRows]) {
         const id = String(r?.id || '')
-        if (id) byId.set(id, { ...(byId.get(id) || {}), ...r })
-        else byId.set(`tmp-${byId.size}`, r)
+        if (!id) {
+          byId.set(`tmp-${byId.size}`, r)
+          continue
+        }
+        const prev = byId.get(id) || {}
+        const merged = { ...prev, ...r }
+        const prevLabel = String(prev.paymentMethod || '')
+        const nextLabel = String(r.paymentMethod || '')
+        // Prefer richer label (e.g. SPLIT (BANK … + CASH …) over raw "split")
+        if (prevLabel.length > nextLabel.length) merged.paymentMethod = prevLabel
+        if (!merged.paymentMethodRaw) merged.paymentMethodRaw = r.paymentMethodRaw || prev.paymentMethodRaw
+        byId.set(id, merged)
       }
       return [...byId.values()].sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
     })()
@@ -597,7 +610,7 @@ export default function MyShift() {
         { label: 'Tips', amount: `PKR ${money(summary.tips)}` },
         { label: 'Charges', amount: `PKR ${money(summary.deliveryCharges)}` },
         { label: 'Expense cash', amount: `PKR ${money(summary.expensesCash ?? summary.expenses)}` },
-        { label: 'Expected drawer', amount: `PKR ${money(summary.expectedDrawer)}` },
+        { label: 'Closing cash', amount: `PKR ${money(summary.expectedDrawer)}` },
       ]
 
       const flattenCell = (c) => {
@@ -683,7 +696,7 @@ export default function MyShift() {
     ${row('Tips', summary.tips)}
     ${row('Charges', summary.deliveryCharges)}
     ${row('Expense cash', summary.expensesCash ?? summary.expenses)}
-    <div class="kvrow big"><span>Expected drawer</span><span class="v">PKR ${money(summary.expectedDrawer)}</span></div>
+    <div class="kvrow big"><span>Closing cash</span><span class="v">PKR ${money(summary.expectedDrawer)}</span></div>
   </div>
   <div class="block">
     <div class="sec">Cash utilization</div>

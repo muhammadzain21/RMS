@@ -174,7 +174,7 @@ export default function PaymentMethodDialog({
     onConfirm({
       method: pays.length === 1 ? primary.method : 'split',
       payments: pays.map(p => ({
-        method: p.method,
+        method: String(p.method || '').toLowerCase(),
         amount: Number(p.amount || 0),
         bankChannel: p.bankChannel || '',
         bankLast4: p.bankLast4 || '',

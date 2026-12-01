@@ -878,9 +878,13 @@ export default function SalesNew() {
         : []
       if (!payments.length) {
         const singleMethod = String(pay?.method || paymentMethod || 'cash').toLowerCase()
+        const method = singleMethod === 'split' ? 'cash' : singleMethod
+        const tipKeep = Math.max(0, Number(pay?.tipAmount || 0))
+        const tippable = method === 'cash' || method === 'card' || method === 'bank' || method === 'foodpanda'
         payments = [{
-          method: singleMethod === 'split' ? 'cash' : singleMethod,
-          amount: Number(ord.totalAmount || 0),
+          method,
+          // Embed tip on the tender so cash/card/bank buckets stay accurate
+          amount: Number(ord.totalAmount || 0) + (tippable ? tipKeep : 0),
           bankChannel: pay?.bankChannel || bankChannel || '',
           bankLast4: pay?.bankLast4 || bankLast4 || '',
           staffId: pay?.staffId || payStaffId || '',
