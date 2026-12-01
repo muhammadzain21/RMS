@@ -244,6 +244,8 @@ router.post('/', requireRole('Admin','Manager'), async (req, res, next) => {
       payIns: Number(body.payIns||0),
       payOuts: Number(body.payOuts||0),
       expenses: Number(body.expenses || 0),
+      tips: Number(body.tips || 0),
+      deliveryCharges: Number(body.deliveryCharges || 0),
       expectedCash: Number(body.expectedCash||0),
       countedCash: Number(body.countedCash||0),
       variance: Number(body.variance||0),

@@ -283,10 +283,11 @@ export default function DayClose() {
  useEffect(() => { setLeftAtCounter(Math.max(0, Number(countedCash || 0) - Math.max(0, Number(handoverAmt || 0)))) }, [countedCash, handoverAmt])
 
  // Expected = what should be in the drawer; tip + delivery are cash utilization
- // (waiter / rider), not Pay Outs. Bank expenses are excluded. Handover is after count.
+ // (waiter / rider), not Pay Outs. Bank expenses are excluded. Staff food is not subtracted.
+ // Handover is after count.
  const expectedCash = useMemo(
-  () => openingCash + cashSales - returns + payIns - payOuts - staffSales - expenses - tipsTotal - deliveryTotal,
-  [openingCash, cashSales, staffSales, returns, payIns, payOuts, expenses, tipsTotal, deliveryTotal],
+  () => openingCash + cashSales - returns + payIns - payOuts - expenses - tipsTotal - deliveryTotal,
+  [openingCash, cashSales, returns, payIns, payOuts, expenses, tipsTotal, deliveryTotal],
  )
  const variance = useMemo(() => Number(countedCash||0) - expectedCash, [countedCash, expectedCash])
 
@@ -396,6 +397,8 @@ export default function DayClose() {
  payIns,
  payOuts,
  expenses,
+ tips: tipsTotal,
+ deliveryCharges: deliveryTotal,
  expectedCash,
   countedCash: counted,
   variance,
@@ -589,7 +592,7 @@ export default function DayClose() {
  ]) +
  reportSec(`Day Close History (${rows.length})`) +
  reportTable({
- headers: ['Date', { t: 'Opening', align: 'r' }, { t: 'Cash', align: 'r' }, { t: 'Bank', align: 'r' }, { t: 'Card', align: 'r' }, { t: 'Foodpanda', align: 'r' }, { t: 'Returns', align: 'r' }, { t: 'Handover', align: 'r' }, { t: 'Pay In', align: 'r' }, { t: 'Pay Out', align: 'r' }, { t: 'Expense cash', align: 'r' }, { t: 'Expected', align: 'r' }, { t: 'Counted', align: 'r' }, { t: 'Variance', align: 'r' }, { t: 'Water', align: 'r' }, { t: 'Electricity', align: 'r' }, 'User', 'Note'],
+ headers: ['Date', { t: 'Opening', align: 'r' }, { t: 'Cash', align: 'r' }, { t: 'Bank', align: 'r' }, { t: 'Card', align: 'r' }, { t: 'Foodpanda', align: 'r' }, { t: 'Returns', align: 'r' }, { t: 'Handover', align: 'r' }, { t: 'Pay In', align: 'r' }, { t: 'Pay Out', align: 'r' }, { t: 'Expense cash', align: 'r' }, { t: 'Tips', align: 'r' }, { t: 'Delivery', align: 'r' }, { t: 'Expected', align: 'r' }, { t: 'Counted', align: 'r' }, { t: 'Variance', align: 'r' }, { t: 'Water', align: 'r' }, { t: 'Electricity', align: 'r' }, 'User', 'Note'],
  numbered: true,
  rows: rows.map(r => [
  r.date,
@@ -603,6 +606,8 @@ export default function DayClose() {
  { v: money(r.payIns), align: 'r' },
  { v: money(r.payOuts), align: 'r' },
  { v: money(r.expenses || 0), align: 'r' },
+ { v: money(r.tips || 0), align: 'r' },
+ { v: money(r.deliveryCharges || 0), align: 'r' },
  { v: money(r.expectedCash), align: 'r' },
  { v: money(r.countedCash), align: 'r' },
  { v: money(r.variance), align: 'r', cls: Number(r.variance) < 0 ? 'neg' : Number(r.variance) > 0 ? 'pos' : '' },
@@ -635,11 +640,11 @@ export default function DayClose() {
  }
 
  const exportCSV = () => {
- const header = ['Date','Opening','CashSales','BankSales','CardSales','FoodpandaSales','Returns','Handovers','PayIns','PayOuts','ExpenseCash','Expected','Counted','Variance','WaterMeter','ElectricityMeter','Note','User','ID']
+ const header = ['Date','Opening','CashSales','BankSales','CardSales','FoodpandaSales','Returns','Handovers','PayIns','PayOuts','ExpenseCash','Tips','Delivery','Expected','Counted','Variance','WaterMeter','ElectricityMeter','Note','User','ID']
  const lines = [header.join(',')]
  rows.forEach(r => {
  lines.push([
- r.date, r.openingCash, r.cashSales, r.onlineSales ?? 0, r.cardSales||0, r.foodpandaSales||0, r.returns||0, r.handovers, r.payIns, r.payOuts, r.expenses||0, r.expectedCash, r.countedCash, r.variance, r.waterMeterReading ?? '', r.electricityMeterReading ?? '', JSON.stringify(r.note||''), r.userName||'', r.id
+ r.date, r.openingCash, r.cashSales, r.onlineSales ?? 0, r.cardSales||0, r.foodpandaSales||0, r.returns||0, r.handovers, r.payIns, r.payOuts, r.expenses||0, r.tips||0, r.deliveryCharges||0, r.expectedCash, r.countedCash, r.variance, r.waterMeterReading ?? '', r.electricityMeterReading ?? '', JSON.stringify(r.note||''), r.userName||'', r.id
  ].join(','))
  })
  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
@@ -712,8 +717,11 @@ export default function DayClose() {
  <div class="kv"><span>Pay In</span><span>PKR ${fmt(r.payIns)}</span></div>
  <div class="kv"><span>Pay Out</span><span>PKR ${fmt(r.payOuts)}</span></div>
  <div class="kv"><span>Expense cash</span><span>PKR ${fmt(r.expenses || 0)}</span></div>
+ <div class="kv"><span>Tips</span><span>PKR ${fmt(r.tips || 0)}</span></div>
+ <div class="kv"><span>Delivery</span><span>PKR ${fmt(r.deliveryCharges || 0)}</span></div>
  <div class="line"></div>
  <div class="kv bold"><span>Expected Cash</span><span>PKR ${fmt(r.expectedCash)}</span></div>
+ <div class="meta" style="font-size:9px;margin:2px 0 4px;color:#94a3b8">Opening + Cash − Returns + Pay In − Pay Out − Expense − Tips − Delivery</div>
  <div class="kv"><span>Counted Cash</span><span>PKR ${fmt(r.countedCash)}</span></div>
  <div class="kv bold ${varianceNeg}"><span>Variance</span><span>PKR ${fmt(r.variance)}</span></div>
  <div class="line"></div>
@@ -840,9 +848,15 @@ export default function DayClose() {
    PKR {expenses.toLocaleString()}
   </div>
  </div>
- <div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Expected Cash</label><div className="px-3 py-2 border-2 border-blue-200 dark:border-blue-800 rounded-lg bg-blue-50 dark:bg-blue-900/20 font-bold text-blue-700 dark:text-blue-300">
- PKR {expectedCash.toLocaleString()}
- </div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Counted Cash</label><div className="relative"><span className="absolute left-3 top-2 text-gray-500 dark:text-gray-400 font-medium">PKR</span><input type="number" min="0" value={countedCash} onChange={e=>setCountedCash(e.target.value)} className="w-full pl-12 pr-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-emerald-500" placeholder="Enter counted amount" /></div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Variance</label><div className={`px-3 py-2 border rounded-lg bg-gray-50 dark:bg-gray-800 border-gray-700 font-bold ${variance !== 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+ <div>
+  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Expected Cash</label>
+  <div className="px-3 py-2 border-2 border-blue-200 dark:border-blue-800 rounded-lg bg-blue-50 dark:bg-blue-900/20 font-bold text-blue-700 dark:text-blue-300">
+   PKR {expectedCash.toLocaleString()}
+  </div>
+  <p className="mt-1.5 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+   Expected = Opening + Cash sales − Returns + Pay In − Pay Out − Expense cash − Tips − Delivery
+  </p>
+ </div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Counted Cash</label><div className="relative"><span className="absolute left-3 top-2 text-gray-500 dark:text-gray-400 font-medium">PKR</span><input type="number" min="0" value={countedCash} onChange={e=>setCountedCash(e.target.value)} className="w-full pl-12 pr-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-emerald-500" placeholder="Enter counted amount" /></div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Variance</label><div className={`px-3 py-2 border rounded-lg bg-gray-50 dark:bg-gray-800 border-gray-700 font-bold ${variance !== 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
  {variance > 0 ? '+' : ''}PKR {variance.toLocaleString()}
  {variance !== 0 && <span className="ml-2 text-xs font-normal">({variance > 0 ? 'Over' : 'Short'})</span>}
  </div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Cash Handover (PKR)</label><div className="relative"><span className="absolute left-3 top-2 text-gray-500 dark:text-gray-400 font-medium">PKR</span><input type="number" min="0" value={handoverAmt} onChange={e=>setHandoverAmt(e.target.value)} className="w-full pl-12 pr-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-rose-500" placeholder="0" /></div></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Handover To</label><input value={handoverTo} onChange={e=>setHandoverTo(e.target.value)} className="w-full px-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-rose-500" placeholder="Person name" /></div><div><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Left at Counter → next opening</label><div className="relative"><span className="absolute left-3 top-2 text-gray-500 dark:text-gray-400 font-medium">PKR</span><input type="number" min="0" value={leftAtCounter} onChange={e=>setLeftAtCounter(e.target.value)} className="w-full pl-12 pr-3 py-2 border-2 border-emerald-300 dark:border-emerald-700 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-emerald-500" placeholder="0" /></div></div>
@@ -899,9 +913,9 @@ export default function DayClose() {
       : 'Close Day'}
  </button></div></form></div><div className="p-6 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900"><div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-4"><h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100">Day Close History</h2><div className="flex flex-wrap items-center gap-4 mb-4"><div className="flex-shrink-0"><DatePicker label="From" value={from} onChange={v=>setFrom(v)} /></div><div className="flex-shrink-0"><DatePicker label="To" value={to} onChange={v=>setTo(v)} /></div><div className="flex-1 min-w-0 basis-full sm:basis-auto"><label className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 tracking-wide">Search</label><input placeholder="Date, note, user..." value={search} onChange={e=>{ setSearch(e.target.value); setPage(1) }} className="mt-1 w-full px-3 py-2 border-2 border-indigo-200 dark:border-indigo-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500 transition-all" /></div><div className="flex gap-3 flex-shrink-0"><button onClick={openPrintPreview} className="ui-btn ui-btn-print">Print</button><button onClick={exportCSV} className="ui-btn ui-btn-csv">CSV</button><button onClick={exportPDF} className="ui-btn ui-btn-pdf">PDF</button></div>
  {loading && <div className="text-xs text-gray-500"> Loading...</div>}
- </div></div><div className="overflow-x-auto border-2 border-gray-200 dark:border-gray-700 rounded-xl"><table className="min-w-full text-sm"><thead className="bg-gradient-to-r from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900"><tr><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Date</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Opening</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Cash</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Bank</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Card</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Foodpanda</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Returns</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Handover</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Pay In</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Pay Out</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Expense cash</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Expected</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Counted</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Variance</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Water</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Electricity</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Note</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">User</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Print</th></tr></thead><tbody>
+ </div></div><div className="overflow-x-auto border-2 border-gray-200 dark:border-gray-700 rounded-xl"><table className="min-w-full text-sm"><thead className="bg-gradient-to-r from-gray-50 to-gray-100 dark:from-gray-800 dark:to-gray-900"><tr><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Date</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Opening</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Cash</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Bank</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Card</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Foodpanda</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Returns</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Handover</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Pay In</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Pay Out</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Expense cash</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Tips</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Delivery</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Expected</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Counted</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Variance</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Water</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Electricity</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Note</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">User</th><th className="px-3 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Print</th></tr></thead><tbody>
  {rows.map(r => (
- <tr key={r.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"><td className="px-3 py-3 text-gray-700 dark:text-gray-300 font-medium whitespace-nowrap">{r.createdAt ? format(new Date(r.createdAt), 'yyyy-MM-dd h:mm a') : r.date}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.openingCash).toLocaleString()}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.cashSales).toLocaleString()}</td><td className="px-3 py-3 text-blue-600 dark:text-blue-400">PKR {Number(r.onlineSales ?? 0).toLocaleString()}</td><td className="px-3 py-3 text-indigo-600 dark:text-indigo-400">PKR {Number(r.cardSales||0).toLocaleString()}</td><td className="px-3 py-3 text-pink-600 dark:text-pink-400">PKR {Number(r.foodpandaSales||0).toLocaleString()}</td><td className="px-3 py-3 text-orange-600 dark:text-orange-400">PKR {Number(r.returns||0).toLocaleString()}</td><td className="px-3 py-3 text-rose-600 dark:text-rose-400">PKR {Number(r.handovers).toLocaleString()}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.payIns).toLocaleString()}</td><td className="px-3 py-3 text-rose-600 dark:text-rose-400">PKR {Number(r.payOuts).toLocaleString()}</td><td className="px-3 py-3 text-amber-600 dark:text-amber-400">PKR {Number(r.expenses||0).toLocaleString()}</td><td className="px-3 py-3 font-semibold text-blue-700 dark:text-blue-300">PKR {Number(r.expectedCash).toLocaleString()}</td><td className="px-3 py-3 text-gray-700 dark:text-gray-300">PKR {Number(r.countedCash).toLocaleString()}</td><td className={`px-3 py-3 font-semibold ${Number(r.variance)!==0?'text-red-600 dark:text-red-400':'text-emerald-600 dark:text-emerald-400'}`}>
+ <tr key={r.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"><td className="px-3 py-3 text-gray-700 dark:text-gray-300 font-medium whitespace-nowrap">{r.createdAt ? format(new Date(r.createdAt), 'yyyy-MM-dd h:mm a') : r.date}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.openingCash).toLocaleString()}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.cashSales).toLocaleString()}</td><td className="px-3 py-3 text-blue-600 dark:text-blue-400">PKR {Number(r.onlineSales ?? 0).toLocaleString()}</td><td className="px-3 py-3 text-indigo-600 dark:text-indigo-400">PKR {Number(r.cardSales||0).toLocaleString()}</td><td className="px-3 py-3 text-pink-600 dark:text-pink-400">PKR {Number(r.foodpandaSales||0).toLocaleString()}</td><td className="px-3 py-3 text-orange-600 dark:text-orange-400">PKR {Number(r.returns||0).toLocaleString()}</td><td className="px-3 py-3 text-rose-600 dark:text-rose-400">PKR {Number(r.handovers).toLocaleString()}</td><td className="px-3 py-3 text-emerald-600 dark:text-emerald-400">PKR {Number(r.payIns).toLocaleString()}</td><td className="px-3 py-3 text-rose-600 dark:text-rose-400">PKR {Number(r.payOuts).toLocaleString()}</td><td className="px-3 py-3 text-amber-600 dark:text-amber-400">PKR {Number(r.expenses||0).toLocaleString()}</td><td className="px-3 py-3 text-rose-600 dark:text-rose-400">PKR {Number(r.tips||0).toLocaleString()}</td><td className="px-3 py-3 text-orange-600 dark:text-orange-400">PKR {Number(r.deliveryCharges||0).toLocaleString()}</td><td className="px-3 py-3 font-semibold text-blue-700 dark:text-blue-300">PKR {Number(r.expectedCash).toLocaleString()}</td><td className="px-3 py-3 text-gray-700 dark:text-gray-300">PKR {Number(r.countedCash).toLocaleString()}</td><td className={`px-3 py-3 font-semibold ${Number(r.variance)!==0?'text-red-600 dark:text-red-400':'text-emerald-600 dark:text-emerald-400'}`}>
  {Number(r.variance) > 0 ? '+' : ''}PKR {Number(r.variance).toLocaleString()}
  </td><td className="px-3 py-3 text-sky-700 dark:text-sky-300">{r.waterMeterReading != null ? Number(r.waterMeterReading).toLocaleString() : '-'}</td><td className="px-3 py-3 text-amber-700 dark:text-amber-300">{r.electricityMeterReading != null ? Number(r.electricityMeterReading).toLocaleString() : '-'}</td><td className="px-3 py-3 text-gray-600 dark:text-gray-400 text-sm max-w-xs truncate" title={r.note}>{r.note || '-'}</td><td className="px-3 py-3 text-gray-600 dark:text-gray-400">{r.userName || '-'}</td><td className="px-3 py-3"><div className="flex items-center gap-2"><button
  className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50 transition-colors font-medium text-sm border border-blue-200 dark:border-blue-700"
@@ -912,7 +926,7 @@ export default function DayClose() {
  >Delete</button></div></td></tr>
  ))}
  {rows.length === 0 && (
- <tr><td className="px-3 py-8 text-center text-gray-500 dark:text-gray-400" colSpan={19}><div className="text-4xl mb-2"></div><div>No data.</div></td></tr>
+ <tr><td className="px-3 py-8 text-center text-gray-500 dark:text-gray-400" colSpan={21}><div className="text-4xl mb-2"></div><div>No data.</div></td></tr>
  )}
  </tbody></table></div>
 

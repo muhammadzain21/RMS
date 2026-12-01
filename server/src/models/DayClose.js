@@ -17,6 +17,8 @@ const DayCloseSchema = new mongoose.Schema({
   payIns: { type: Number, required: true },
   payOuts: { type: Number, required: true },
   expenses: { type: Number, default: 0 }, // cash drawer expenses for the day
+  tips: { type: Number, default: 0 },
+  deliveryCharges: { type: Number, default: 0 },
   expectedCash: { type: Number, required: true },
   countedCash: { type: Number, required: true },
   variance: { type: Number, required: true },
