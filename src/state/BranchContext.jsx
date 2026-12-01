@@ -1,9 +1,12 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'react-hot-toast'
 import { useAuth } from '@/state/AuthContext.jsx'
 import { isAllBranches } from '@shared/utils/branchWorkspace.js'
 
-const BranchContext = createContext(null)
+// Persist across Vite HMR so DataProvider's useBranch still sees the same context object
+const BranchContext = (typeof globalThis !== 'undefined' && globalThis.__EpicSpireBranchContext)
+  || createContext(null)
+if (typeof globalThis !== 'undefined') globalThis.__EpicSpireBranchContext = BranchContext
 
 function getApi() {
   return (typeof window !== 'undefined' && window.API_BASE) || import.meta.env.VITE_API_BASE || 'http://localhost:5000'
@@ -17,12 +20,28 @@ function isHq(user) {
   return user?.role === 'Admin' || user?.role === 'SuperAdmin' || !!user?.isHq
 }
 
-/** Default branch for non-HQ: homeBranchId if valid, else first branch by name. */
-function pickDefaultBranchId(branches, user) {
+/** Non-HQ: home + extra branchIds. HQ: null (all). */
+function userAllowedBranchIds(user) {
+  if (isHq(user)) return null
+  const ids = [
+    ...(Array.isArray(user?.branchIds) ? user.branchIds : []),
+    user?.homeBranchId,
+  ].map(String).filter(Boolean)
+  return [...new Set(ids)]
+}
+
+/** Default branch for non-HQ: current if allowed, else homeBranchId, else first allowed. */
+function pickDefaultBranchId(branches, user, currentId = '') {
   const list = Array.isArray(branches) ? branches : []
+  const allowed = userAllowedBranchIds(user)
+  const pool = allowed
+    ? list.filter(b => allowed.includes(String(b._id)))
+    : list
+  const current = String(currentId || '')
+  if (current && pool.some(b => String(b._id) === current)) return current
   const home = user?.homeBranchId ? String(user.homeBranchId) : ''
-  if (home && list.some(b => String(b._id) === home)) return home
-  const sorted = [...list].sort((a, b) =>
+  if (home && pool.some(b => String(b._id) === home)) return home
+  const sorted = [...pool].sort((a, b) =>
     String(a?.name || a?.code || '').localeCompare(String(b?.name || b?.code || ''), undefined, { sensitivity: 'base' })
   )
   return sorted[0]?._id ? String(sorted[0]._id) : ''
@@ -47,7 +66,7 @@ export function BranchProvider({ children }) {
   const prevUserKey = useRef('')
   const bootstrappedUser = useRef('')
 
-  const setActiveBranchId = (id) => {
+  const setActiveBranchId = useCallback((id) => {
     const v = String(id || '')
     setActiveBranchIdState(v)
     try { localStorage.setItem('active_branch_id', v) } catch {}
@@ -70,7 +89,7 @@ export function BranchProvider({ children }) {
         }
       } catch {}
     }
-  }
+  }, [user])
 
   useEffect(() => {
     if (!token || !user) {
@@ -97,21 +116,26 @@ export function BranchProvider({ children }) {
         const firstBootForUser = bootstrappedUser.current !== uk
         bootstrappedUser.current = uk
 
-        const preferred = pickDefaultBranchId(next, user)
         const hq = isHq(user)
         const current = String(activeBranchId || '')
+        const preferred = pickDefaultBranchId(next, user, current)
+        const allowedIds = userAllowedBranchIds(user)
 
         if (!hq) {
-          // Staff/Manager: always locked to home / first allowed
+          // Staff/Manager: stay on current if allowed; otherwise snap to home/first allowed
+          // Multi-branch users can switch among their assigned branches in the header
           if (preferred && current !== preferred) setActiveBranchId(preferred)
           else {
-            // Ensure window + storage match even when React state already had the right id
             try {
               if (preferred) {
                 localStorage.setItem('active_branch_id', preferred)
                 window.ACTIVE_BRANCH_ID = preferred
               }
             } catch {}
+          }
+          // When assigned multiple branches, keep full list for the switcher but remember allowed ids
+          if (Array.isArray(allowedIds) && allowedIds.length) {
+            // no-op: Header filters via context.allowedBranchIds
           }
           return
         }
@@ -122,8 +146,9 @@ export function BranchProvider({ children }) {
         const stillValid = !current || next.some(b => String(b._id) === current)
         const storedValid = storedForUser && next.some(b => String(b._id) === String(storedForUser))
 
+        // Only clear on real user switch — never wipe a mid-session branch pick
         if (userChanged) {
-          setActiveBranchId('')
+          setActiveBranchId(storedValid ? storedForUser : '')
           return
         }
         if (firstBootForUser && storedValid && current !== storedForUser) {
@@ -132,6 +157,7 @@ export function BranchProvider({ children }) {
           return
         }
         if (current && !stillValid) {
+          // Keep "All branches" (empty) if that's what was selected; only snap when id is unknown
           setActiveBranchId(storedValid ? storedForUser : '')
           return
         }
@@ -149,19 +175,46 @@ export function BranchProvider({ children }) {
     })()
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- activeBranchId read only for validity; set via setActiveBranchId
-  }, [token, user?.id, user?._id, user?.username, user?.homeBranchId, user?.role])
+  }, [
+    token,
+    user?.id,
+    user?._id,
+    user?.username,
+    user?.homeBranchId,
+    Array.isArray(user?.branchIds) ? user.branchIds.map(String).filter(Boolean).sort().join(',') : '',
+    user?.role,
+    user?.isHq,
+  ])
 
   useEffect(() => {
     if (typeof window !== 'undefined') window.ACTIVE_BRANCH_ID = activeBranchId || ''
   }, [activeBranchId])
+
+  const branchIdsKey = Array.isArray(user?.branchIds)
+    ? user.branchIds.map(String).filter(Boolean).sort().join(',')
+    : ''
+
+  const allowedBranchIds = useMemo(
+    () => userAllowedBranchIds(user),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stabilize on serialized branch ids
+    [user?.id, user?._id, user?.role, user?.isHq, user?.homeBranchId, branchIdsKey],
+  )
+
+  const selectableBranches = useMemo(() => {
+    if (!allowedBranchIds) return branches
+    const allow = new Set(allowedBranchIds.map(String))
+    return branches.filter(b => allow.has(String(b._id)))
+  }, [branches, allowedBranchIds])
 
   const activeBranch = useMemo(
     () => branches.find(b => String(b._id) === String(activeBranchId)) || null,
     [branches, activeBranchId]
   )
 
-  const value = {
+  const value = useMemo(() => ({
     branches,
+    selectableBranches,
+    allowedBranchIds,
     activeBranchId,
     activeBranch,
     setActiveBranchId,
@@ -181,7 +234,18 @@ export function BranchProvider({ children }) {
       })
       if (res.ok) setBranches(await res.json())
     },
-  }
+  }), [
+    branches,
+    selectableBranches,
+    allowedBranchIds,
+    activeBranchId,
+    activeBranch,
+    setActiveBranchId,
+    loading,
+    branchReady,
+    user,
+    token,
+  ])
 
   return <BranchContext.Provider value={value}>{children}</BranchContext.Provider>
 }

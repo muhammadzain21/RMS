@@ -148,7 +148,7 @@ export default function UserList() {
   const [newRoleName, setNewRoleName] = useState('')
   const [newUsername, setNewUsername] = useState('')
   const [newRole, setNewRole] = useState('')
-  const [newBranchId, setNewBranchId] = useState('')
+  const [newBranchIds, setNewBranchIds] = useState([])
   const [newPassword, setNewPassword] = useState('')
   const [newPageAccess, setNewPageAccess] = useState([])
   const [newAccessMode, setNewAccessMode] = useState('role')
@@ -171,6 +171,29 @@ export default function UserList() {
     return b?.name || id
   }
 
+  const userBranchIds = (u) => {
+    const ids = [
+      ...(Array.isArray(u?.branchIds) ? u.branchIds : []),
+      u?.homeBranchId,
+    ].map(String).filter(Boolean)
+    return [...new Set(ids)]
+  }
+
+  const userBranchLabel = (u) => {
+    if (u?.role === 'Admin' || u?.role === 'SuperAdmin' || u?.isHq) return 'All branches'
+    const ids = userBranchIds(u)
+    if (!ids.length) return '—'
+    return ids.map(branchName).join(', ')
+  }
+
+  const toggleIdInList = (list, id) => {
+    const key = String(id)
+    const set = new Set((list || []).map(String))
+    if (set.has(key)) set.delete(key)
+    else set.add(key)
+    return [...set]
+  }
+
   // Header branch preferred over page filter. Admin default: both All.
   useEffect(() => {
     if (!token) return
@@ -185,7 +208,7 @@ export default function UserList() {
 
   useEffect(() => {
     if (!isAdminUser && managerBranchId) {
-      setNewBranchId(managerBranchId)
+      setNewBranchIds(managerBranchId ? [String(managerBranchId)] : [])
       setBranchFilter(managerBranchId || 'all')
     }
   }, [isAdminUser, managerBranchId])
@@ -219,8 +242,10 @@ export default function UserList() {
   }, [roles, isAdminUser])
 
   useEffect(() => {
-    if (!newBranchId && activeBranchId) setNewBranchId(activeBranchId)
-  }, [activeBranchId])
+    if (isAdminUser && !newBranchIds.length && activeBranchId) {
+      setNewBranchIds([String(activeBranchId)])
+    }
+  }, [activeBranchId, isAdminUser]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const createNewRole = async () => {
     if (!isAdminUser) {
@@ -293,11 +318,12 @@ export default function UserList() {
       setAddUserError('Only admin can create admin users')
       return
     }
-    const branchForUser = isAdminUser
-      ? (newRole === 'Admin' ? (newBranchId || activeBranchId || '') : newBranchId)
-      : (managerBranchId || newBranchId)
-    if (newRole !== 'Admin' && !branchForUser) {
-      setAddUserError('Please select a branch for this user')
+    const selectedBranches = isAdminUser
+      ? [...new Set((newBranchIds || []).map(String).filter(Boolean))]
+      : (managerBranchId ? [String(managerBranchId)] : [])
+    const homeForUser = selectedBranches[0] || ''
+    if (newRole !== 'Admin' && newRole !== 'SuperAdmin' && !homeForUser) {
+      setAddUserError('Please select at least one branch for this user')
       return
     }
     try {
@@ -306,7 +332,8 @@ export default function UserList() {
         username: newUsername.trim(),
         password: newPassword,
         role: newRole,
-        homeBranchId: branchForUser,
+        homeBranchId: homeForUser,
+        branchIds: selectedBranches,
         pageAccess: newAccessMode === 'custom'
           ? (isAdminUser
             ? newPageAccess
@@ -319,7 +346,9 @@ export default function UserList() {
         setNewUsername('')
         setNewPassword('')
         setNewRole(roleOptions()[0] || '')
-        setNewBranchId(isAdminUser ? (activeBranchId || '') : (managerBranchId || ''))
+        setNewBranchIds(isAdminUser
+          ? (activeBranchId ? [String(activeBranchId)] : [])
+          : (managerBranchId ? [String(managerBranchId)] : []))
         setNewPageAccess([])
         setNewAccessMode('role')
         setAddOpen(false)
@@ -374,9 +403,12 @@ export default function UserList() {
       toast.error('Only admin can assign the Admin role')
       return
     }
-    const editBranch = isAdminUser ? (editing.homeBranchId || '') : (managerBranchId || editing.homeBranchId || '')
-    if (editing.role !== 'Admin' && !editBranch) {
-      toast.error('Please select a branch for this user')
+    const editBranches = isAdminUser
+      ? [...new Set((editing.branchIds || []).map(String).filter(Boolean))]
+      : (managerBranchId ? [String(managerBranchId)] : userBranchIds(editing))
+    const editHome = editBranches[0] || ''
+    if (editing.role !== 'Admin' && editing.role !== 'SuperAdmin' && !editHome) {
+      toast.error('Please select at least one branch for this user')
       return
     }
     try {
@@ -395,7 +427,8 @@ export default function UserList() {
       const payload = {
         role: editing.role,
         username: editing.username,
-        homeBranchId: editBranch,
+        homeBranchId: editHome,
+        branchIds: editBranches,
         pageAccess,
       }
       if (editing.password) payload.password = editing.password
@@ -416,13 +449,15 @@ export default function UserList() {
   const openEdit = (u) => {
     const custom = Array.isArray(u.pageAccess)
     const fullAccess = custom ? u.pageAccess.map(String) : []
+    const assigned = isAdminUser
+      ? userBranchIds(u)
+      : (managerBranchId ? [String(managerBranchId)] : userBranchIds(u))
     setEditing({
       id: String(u.id || ''),
       username: u.username || '',
       role: u.role || roleOptions()[0] || '',
-      homeBranchId: isAdminUser
-        ? (u.homeBranchId || activeBranchId || '')
-        : (managerBranchId || u.homeBranchId || ''),
+      homeBranchId: assigned[0] || '',
+      branchIds: assigned,
       password: '',
       accessMode: custom ? 'custom' : 'role',
       // Dialog only toggles pages this manager can grant
@@ -456,10 +491,7 @@ export default function UserList() {
     const q = userSearch.trim().toLowerCase()
     if (!q) return list
     return list.filter(u => {
-      const branchLabel = u.role === 'Admin' || u.isHq
-        ? 'all branches'
-        : (branches.find(x => String(x._id) === String(u.homeBranchId || ''))?.name || u.homeBranchId || '')
-      const hay = [u.username, u.role, branchLabel, pageAccessLabel(u)].join(' ').toLowerCase()
+      const hay = [u.username, u.role, userBranchLabel(u), pageAccessLabel(u)].join(' ').toLowerCase()
       return hay.includes(q)
     })
   }, [users, branchFilter, activeBranchId, isAdminUser, headerLocksBranch, userSearch, branches])
@@ -502,7 +534,7 @@ export default function UserList() {
   const userReportRows = () => userList.map(u => [
     u.username || '',
     u.role || '',
-    u.role === 'Admin' || u.isHq ? 'All branches' : branchName(u.homeBranchId),
+    userBranchLabel(u),
     pageAccessLabel(u),
   ])
 
@@ -516,7 +548,7 @@ export default function UserList() {
         rows: userList.map(u => [
           u.username || '-',
           u.role || '-',
-          u.role === 'Admin' || u.isHq ? 'All branches' : branchName(u.homeBranchId),
+          userBranchLabel(u),
           pageAccessLabel(u),
         ]),
         emptyText: 'No users',
@@ -578,7 +610,9 @@ export default function UserList() {
         actions={
           <button
             onClick={() => {
-              setNewBranchId(isAdminUser ? (activeBranchId || '') : (managerBranchId || ''))
+              setNewBranchIds(isAdminUser
+                ? (activeBranchId ? [String(activeBranchId)] : [])
+                : (managerBranchId ? [String(managerBranchId)] : []))
               setNewRole(roleOptions()[0] || '')
               setAddUserError('')
               setAddOpen(true)
@@ -720,7 +754,7 @@ export default function UserList() {
                   </td>
                   <td>
                     <span className="text-sm font-medium text-[var(--color-text-body)]">
-                      {u.role === 'Admin' || u.isHq ? 'All branches' : branchName(u.homeBranchId)}
+                      {userBranchLabel(u)}
                     </span>
                   </td>
                   <td>
@@ -778,19 +812,49 @@ export default function UserList() {
                 )}
               </div>
               <div>
-                <label className="mb-1 block text-sm font-medium text-[var(--color-text-body)]">Branch</label>
+                <label className="mb-1 block text-sm font-medium text-[var(--color-text-body)]">
+                  Branch{isAdminUser ? 'es' : ''} {newRole !== 'Admin' ? '*' : ''}
+                </label>
                 {isAdminUser ? (
-                  <select
-                    value={newBranchId}
-                    onChange={e => setNewBranchId(e.target.value)}
-                    className="input"
-                    required={newRole !== 'Admin'}
-                  >
-                    <option value="">Select branch…</option>
-                    {branches.map(b => (
-                      <option key={b._id} value={b._id}>{b.name}</option>
-                    ))}
-                  </select>
+                  <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]/40 p-3 space-y-2">
+                    <div className="flex flex-wrap gap-2 mb-1">
+                      <button
+                        type="button"
+                        className="text-xs font-bold text-sky-600 hover:text-sky-700"
+                        onClick={() => setNewBranchIds(branches.map(b => String(b._id)))}
+                      >
+                        Select all
+                      </button>
+                      <button
+                        type="button"
+                        className="text-xs font-bold text-slate-600 hover:text-slate-800"
+                        onClick={() => setNewBranchIds([])}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    {branches.map(b => {
+                      const id = String(b._id)
+                      const on = newBranchIds.map(String).includes(id)
+                      return (
+                        <label key={id} className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-body)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            className="w-4 h-4 rounded text-sky-600"
+                            checked={on}
+                            onChange={() => setNewBranchIds(prev => toggleIdInList(prev, id))}
+                          />
+                          <span>{b.name || b.code || id}</span>
+                          {on && newBranchIds[0] === id && (
+                            <span className="text-[10px] font-bold uppercase text-sky-700 bg-sky-50 border border-sky-200 rounded-full px-2 py-0.5">Home</span>
+                          )}
+                        </label>
+                      )
+                    })}
+                    <p className="text-xs text-[var(--color-text-muted)]">
+                      Check one or more branches. First checked becomes the home branch; user can switch among all selected.
+                    </p>
+                  </div>
                 ) : (
                   <input
                     className="input"
@@ -803,7 +867,7 @@ export default function UserList() {
                   <p className="mt-1 text-xs text-rose-700">Your account has no branch. Ask admin to assign one.</p>
                 )}
                 {newRole === 'Admin' && isAdminUser && (
-                  <p className="mt-1 text-xs text-[var(--color-text-body)]">Admin users can access all branches.</p>
+                  <p className="mt-1 text-xs text-[var(--color-text-body)]">Admin users can access all branches (branch assignment optional).</p>
                 )}
               </div>
               <div>
@@ -870,18 +934,54 @@ export default function UserList() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-sm font-medium text-[var(--color-text-body)]">Branch</label>
+                <label className="mb-1 block text-sm font-medium text-[var(--color-text-body)]">
+                  Branch{isAdminUser ? 'es' : ''}
+                </label>
                 {isAdminUser ? (
-                  <select
-                    value={editing.homeBranchId || ''}
-                    onChange={e => setEditing(prev => prev ? { ...prev, homeBranchId: e.target.value } : prev)}
-                    className="input"
-                  >
-                    <option value="">Select branch…</option>
-                    {branches.map(b => (
-                      <option key={b._id} value={b._id}>{b.name}</option>
-                    ))}
-                  </select>
+                  <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)]/40 p-3 space-y-2">
+                    <div className="flex flex-wrap gap-2 mb-1">
+                      <button
+                        type="button"
+                        className="text-xs font-bold text-sky-600 hover:text-sky-700"
+                        onClick={() => setEditing(prev => prev ? { ...prev, branchIds: branches.map(b => String(b._id)), homeBranchId: String(branches[0]?._id || '') } : prev)}
+                      >
+                        Select all
+                      </button>
+                      <button
+                        type="button"
+                        className="text-xs font-bold text-slate-600 hover:text-slate-800"
+                        onClick={() => setEditing(prev => prev ? { ...prev, branchIds: [], homeBranchId: '' } : prev)}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    {branches.map(b => {
+                      const id = String(b._id)
+                      const list = (editing.branchIds || []).map(String)
+                      const on = list.includes(id)
+                      return (
+                        <label key={id} className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-body)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            className="w-4 h-4 rounded text-sky-600"
+                            checked={on}
+                            onChange={() => setEditing(prev => {
+                              if (!prev) return prev
+                              const nextIds = toggleIdInList(prev.branchIds || [], id)
+                              return { ...prev, branchIds: nextIds, homeBranchId: nextIds[0] || '' }
+                            })}
+                          />
+                          <span>{b.name || b.code || id}</span>
+                          {on && list[0] === id && (
+                            <span className="text-[10px] font-bold uppercase text-sky-700 bg-sky-50 border border-sky-200 rounded-full px-2 py-0.5">Home</span>
+                          )}
+                        </label>
+                      )
+                    })}
+                    <p className="text-xs text-[var(--color-text-muted)]">
+                      Assign one or both branches. First checked is home.
+                    </p>
+                  </div>
                 ) : (
                   <input
                     className="input"

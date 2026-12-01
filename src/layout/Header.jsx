@@ -10,7 +10,7 @@ import { isDashboardVisible, getVisibleSections } from '@/layout/Sidebar.jsx'
 
 export default function Header({ brand, onMenuClick, onCollapseClick, collapsed, user, canSell, onBlockedSellClick, logout, sidebarHidden, onToggleSidebarHidden, ccInboxCount = 0 }) {
   const { state, businessDate, rehydrate } = useData()
-  const { branches, activeBranchId, activeBranch, setActiveBranchId } = useBranch()
+  const { branches, selectableBranches, activeBranchId, activeBranch, setActiveBranchId } = useBranch()
   const [refreshing, setRefreshing] = useState(false)
 
   const onRefreshData = async () => {
@@ -27,6 +27,7 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
     }
   }
   const isHqUser = user?.role === 'Admin' || user?.role === 'SuperAdmin' || !!user?.isHq
+  const multiBranchStaff = !isHqUser && Array.isArray(selectableBranches) && selectableBranches.length > 1
   const staffBranchLabel = activeBranch?.name || activeBranch?.code
     || branches.find(b => String(b._id) === String(user?.homeBranchId || activeBranchId || ''))?.name
     || branches.find(b => String(b._id) === String(user?.homeBranchId || activeBranchId || ''))?.code
@@ -99,12 +100,15 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
     return () => { try { off && off() } catch {} }
   }, [])
 
-  const showLicenseWarn = !!licenseInfo?.valid && licenseInfo?.daysRemaining !== Infinity && Number(licenseInfo.daysRemaining) <= 14
-  const warnText = showLicenseWarn ? `License expires in ${Number(licenseInfo.daysRemaining)} day${Number(licenseInfo.daysRemaining) === 1 ? '' : 's'}. Click to renew.` : ''
-  const showLicenseBtn = typeof window !== 'undefined' && !!window.license && licenseInfo && !licenseInfo.dev
-  const licenseBtnTitle = licenseInfo?.daysRemaining === Infinity
-    ? 'License: permanent — click to update'
-    : `License: ${Number(licenseInfo?.daysRemaining)} day${Number(licenseInfo?.daysRemaining) === 1 ? '' : 's'} remaining — click to update`
+  const showLicenseWarn = !!licenseInfo?.valid && licenseInfo?.daysRemaining !== Infinity && Number(licenseInfo.daysRemaining) <= 5
+  const warnText = showLicenseWarn ? `License expires in ${Number(licenseInfo.daysRemaining)} day${Number(licenseInfo.daysRemaining) === 1 ? '' : 's'}. Contact administrator.` : ''
+  // Show in Electron packaged + browser/VPS (window.license from preload or browser shim)
+  const showLicenseBtn = typeof window !== 'undefined' && !!window.license
+  const licenseBtnTitle = !licenseInfo?.valid
+    ? 'License missing or expired — click to activate'
+    : licenseInfo?.daysRemaining === Infinity
+      ? 'License: permanent — click to update'
+      : `License: ${Number(licenseInfo?.daysRemaining)} day${Number(licenseInfo?.daysRemaining) === 1 ? '' : 's'} remaining — click to update`
   const openLicenseDialog = () => window.dispatchEvent(new CustomEvent('app:open-license-dialog'))
 
   const bizDate = businessDate || new Date().toISOString().slice(0, 10)
@@ -113,35 +117,50 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
   const iconBtn = 'inline-flex items-center justify-center h-10 w-10 sm:h-9 sm:w-9 rounded-xl bg-white/20 hover:bg-white/30 text-white transition-colors touch-manipulation shrink-0 disabled:opacity-60'
   const chip = 'inline-flex items-center gap-1.5 min-h-9 px-2.5 rounded-xl bg-white/20 text-[11px] sm:text-xs font-semibold text-white shadow-sm shrink-0'
 
-  const BranchControl = ({ className = '' }) => (
-    isHqUser && branches.length > 0 ? (
-      <label className={`flex items-center gap-1.5 min-w-0 ${className}`} title="Header branch wins over page filters">
-        <span className="hidden xl:inline text-[10px] font-semibold text-white/80 whitespace-nowrap shrink-0">Working as</span>
-        <select
-          value={activeBranchId || ''}
-          onChange={(e) => setActiveBranchId(e.target.value)}
-          title="Working as — preferred over page branch filters"
-          className="min-w-0 w-full max-w-full truncate rounded-xl border-0 bg-white/25 px-2.5 py-2 text-xs font-bold text-white outline-none shadow-sm touch-manipulation"
-        >
-          <option value="" className="text-slate-900">All branches</option>
-          {branches.map(b => (
-            <option key={b._id} value={b._id} className="text-slate-900">{b.name || b.code}</option>
-          ))}
-        </select>
-      </label>
-    ) : staffBranchLabel ? (
-      <span
-        className={`${chip} border border-white/20 bg-emerald-400/25 max-w-[11rem] ${className}`}
-        title={`Logged in branch: ${staffBranchLabel}`}
+  // Keep as elements (not nested components) so the <select> is not remounted on every Header re-render
+  const branchControlClass = (extra = '') => `flex items-center gap-1.5 min-w-0 ${extra}`
+  const branchSelectClass = 'min-w-0 w-full max-w-full truncate rounded-xl border-0 bg-white/25 px-2.5 py-2 text-xs font-bold text-white outline-none shadow-sm touch-manipulation'
+  const branchControl = isHqUser && branches.length > 0 ? (
+    <label className={branchControlClass()} title="Header branch wins over page filters" data-branch-control="hq">
+      <span className="hidden xl:inline text-[10px] font-semibold text-white/80 whitespace-nowrap shrink-0">Working as</span>
+      <select
+        value={String(activeBranchId || '')}
+        onChange={(e) => setActiveBranchId(e.target.value)}
+        title="Working as — preferred over page branch filters"
+        className={branchSelectClass}
       >
-        <span className="hidden lg:inline text-[10px] font-semibold text-white/80 whitespace-nowrap shrink-0">Branch</span>
-        <span className="truncate">{staffBranchLabel}</span>
-      </span>
-    ) : null
-  )
+        <option value="" className="text-slate-900">All branches</option>
+        {branches.map(b => (
+          <option key={String(b._id)} value={String(b._id)} className="text-slate-900">{b.name || b.code}</option>
+        ))}
+      </select>
+    </label>
+  ) : multiBranchStaff ? (
+    <label className={branchControlClass()} title="Switch between your assigned branches" data-branch-control="multi">
+      <span className="hidden xl:inline text-[10px] font-semibold text-white/80 whitespace-nowrap shrink-0">Branch</span>
+      <select
+        value={String(activeBranchId || '')}
+        onChange={(e) => setActiveBranchId(e.target.value)}
+        className={branchSelectClass}
+      >
+        {selectableBranches.map(b => (
+          <option key={String(b._id)} value={String(b._id)} className="text-slate-900">{b.name || b.code}</option>
+        ))}
+      </select>
+    </label>
+  ) : staffBranchLabel ? (
+    <span
+      className={`${chip} border border-white/20 bg-emerald-400/25 max-w-[11rem]`}
+      title={`Logged in branch: ${staffBranchLabel}`}
+      data-branch-control="single"
+    >
+      <span className="hidden lg:inline text-[10px] font-semibold text-white/80 whitespace-nowrap shrink-0">Branch</span>
+      <span className="truncate">{staffBranchLabel}</span>
+    </span>
+  ) : null
 
-  const DateChip = ({ className = '' }) => (
-    <div className={`${chip} ${className}`} title={`Business Date: ${bizDate}`}>
+  const dateChip = (
+    <div className={chip} title={`Business Date: ${bizDate}`}>
       <span className="hidden xl:inline text-white/80 font-medium">Date</span>
       <span className="font-bold text-white tabular-nums">{bizDate}</span>
       <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${dayOpen ? 'bg-emerald-400 text-emerald-900' : 'bg-slate-500 text-white'}`}>
@@ -191,19 +210,19 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
 
         {/* Desktop meta (inline) */}
         <div className="hidden lg:flex items-center gap-2 min-w-0 max-w-[52%] xl:max-w-none">
-          <BranchControl className="w-[14rem] xl:w-[16rem] flex-none" />
-          <DateChip />
+          <div className="w-[14rem] xl:w-[16rem] flex-none min-w-0">{branchControl}</div>
+          {dateChip}
           {showLicenseWarn && (
             <button
               type="button"
               onClick={openLicenseDialog}
               title={licenseBtnTitle}
-              className="hidden 2xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/30 backdrop-blur text-xs border border-amber-300 text-white/95 font-semibold hover:bg-amber-500/50 transition-colors"
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/40 backdrop-blur text-xs border border-amber-200 text-white font-bold hover:bg-amber-500/60 transition-colors animate-pulse"
             >
               {warnText}
             </button>
           )}
-          {showLicenseBtn && (
+          {showLicenseBtn && !showLicenseWarn && (
             <button type="button" onClick={openLicenseDialog} title={licenseBtnTitle} className={`hidden xl:inline-flex ${iconBtn}`}>
               <KeyRound size={15} />
             </button>
@@ -268,8 +287,18 @@ export default function Header({ brand, onMenuClick, onCollapseClick, collapsed,
 
       {/* Mobile + tablet meta strip */}
       <div className="flex lg:hidden items-center gap-1.5 mt-1.5 pt-1.5 border-t border-white/15 overflow-x-auto app-header-meta">
-        <BranchControl className="flex-1 min-w-[9rem] max-w-[14rem]" />
-        <DateChip />
+        <div className="flex-1 min-w-[9rem] max-w-[14rem] min-w-0">{branchControl}</div>
+        {dateChip}
+        {showLicenseWarn && (
+          <button
+            type="button"
+            onClick={openLicenseDialog}
+            title={licenseBtnTitle}
+            className="inline-flex items-center gap-1.5 px-2.5 min-h-9 rounded-xl bg-amber-500/40 border border-amber-200 text-[11px] font-bold text-white shrink-0"
+          >
+            License ≤{Number(licenseInfo.daysRemaining)}d
+          </button>
+        )}
         {user?.username || user?.name ? (
           <div
             className="hidden sm:inline-flex items-center px-2.5 min-h-9 rounded-xl bg-white/15 text-xs font-semibold text-white/95 max-w-[8rem] truncate shrink-0"

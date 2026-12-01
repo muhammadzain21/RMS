@@ -99,6 +99,10 @@ export default function Settings() {
  ...defaultSellFields(),
  ...(s.sellPageFields || {}),
  }))
+ const [physicalRestrictions, setPhysicalRestrictions] = useState({
+   requirePhysicalStockAllItems: s.requirePhysicalStockAllItems !== false,
+   requirePhysicalStockBeforeDayClose: s.requirePhysicalStockBeforeDayClose !== false,
+ })
 
  const applySettingsToForm = (ns = {}) => {
  setCompany({
@@ -121,6 +125,10 @@ export default function Settings() {
  setSellFields({
  ...defaultSellFields(),
  ...(ns.sellPageFields || {}),
+ })
+ setPhysicalRestrictions({
+   requirePhysicalStockAllItems: ns.requirePhysicalStockAllItems !== false,
+   requirePhysicalStockBeforeDayClose: ns.requirePhysicalStockBeforeDayClose !== false,
  })
  }
 
@@ -201,12 +209,16 @@ export default function Settings() {
  const res = await fetch(`${API}/api/settings`, {
  method: 'PATCH',
  headers: settingsHeaders(),
- body: JSON.stringify({ sellPageFields: sellFields }),
+ body: JSON.stringify({
+   sellPageFields: sellFields,
+   requirePhysicalStockAllItems: Boolean(physicalRestrictions.requirePhysicalStockAllItems),
+   requirePhysicalStockBeforeDayClose: Boolean(physicalRestrictions.requirePhysicalStockBeforeDayClose),
+ }),
  })
  const saved = await res.json().catch(() => ({}))
  if (!res.ok) throw new Error(saved.error || 'Failed')
  dispatch({ type: 'HYDRATE', payload: { settings: { ...saved, branchId: saved.branchId || activeBranchId } } })
- toast.success(`Sell page restrictions saved${branchLabel ? ` (${branchLabel})` : ''}`)
+ toast.success(`Restrictions saved${branchLabel ? ` (${branchLabel})` : ''}`)
  } catch (e) {
  toast.error(e.message || 'Failed to save restrictions')
  }
@@ -394,12 +406,13 @@ export default function Settings() {
  </CardBody></Card></div>
  )}
 
- {/* Restriction — Sell page bill fields */}
+ {/* Restriction — Sell page + physical stock */}
  {tab === 'restriction' && (
  <div className="space-y-4">
  <Card>
  <CardHeader
  title="Sell Page Fields"
+ subtitle="Checked fields appear on the Sell / bill summary"
  icon=""
  />
  <CardBody>
@@ -427,11 +440,52 @@ export default function Settings() {
  </label>
  ))}
  </div>
- <div className="flex justify-end pt-2">
- <PrimaryButton onClick={saveRestrictions} disabled={isAllBranches}>Save Settings</PrimaryButton>
+ </CardBody>
+ </Card>
+
+ <Card>
+ <CardHeader
+ title="Physical Stock"
+ subtitle="Enforce physical count rules for inventory and day close"
+ icon=""
+ />
+ <CardBody>
+ <div className="space-y-3">
+ <label className="flex items-start gap-3 p-4 rounded-lg border border-gray-200 dark:border-gray-700 bg-slate-50 dark:bg-slate-900/30 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-900/50 transition-colors">
+ <input
+ type="checkbox"
+ className="mt-1 w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500"
+ checked={Boolean(physicalRestrictions.requirePhysicalStockAllItems)}
+ onChange={(e) => setPhysicalRestrictions((v) => ({ ...v, requirePhysicalStockAllItems: e.target.checked }))}
+ />
+ <div>
+ <div className="font-medium text-gray-900 dark:text-white">Require physical stock for all inventory items</div>
+ <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
+ Saving physical stock is blocked until every inventory item has a count entered (0 is allowed).
+ </p>
+ </div>
+ </label>
+ <label className="flex items-start gap-3 p-4 rounded-lg border border-gray-200 dark:border-gray-700 bg-slate-50 dark:bg-slate-900/30 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-900/50 transition-colors">
+ <input
+ type="checkbox"
+ className="mt-1 w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500"
+ checked={Boolean(physicalRestrictions.requirePhysicalStockBeforeDayClose)}
+ onChange={(e) => setPhysicalRestrictions((v) => ({ ...v, requirePhysicalStockBeforeDayClose: e.target.checked }))}
+ />
+ <div>
+ <div className="font-medium text-gray-900 dark:text-white">Require physical stock before day close</div>
+ <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
+ Day Close is blocked until physical stock has been saved for that business date.
+ </p>
+ </div>
+ </label>
  </div>
  </CardBody>
  </Card>
+
+ <div className="flex justify-end">
+ <PrimaryButton onClick={saveRestrictions} disabled={isAllBranches}>Save Settings</PrimaryButton>
+ </div>
  </div>
  )}
 

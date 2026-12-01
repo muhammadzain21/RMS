@@ -11,9 +11,12 @@ import { RiderLocationProvider } from '@/state/RiderLocationContext.jsx'
 import ErrorBoundary from '@shared/components/ErrorBoundary.jsx'
 import { setupNativeChrome } from '@/native/statusBar.js'
 import { installTwoDecimalLocale } from '@shared/utils/numberFormat.js'
+import { installBrowserLicense } from '@shared/licenseClient.js'
 
 // Money / amounts everywhere: always show exactly 2 digits after the decimal
 installTwoDecimalLocale()
+// Browser / VPS deploy: provide window.license via server API (Electron keeps its preload)
+installBrowserLicense()
 
 const isElectron = /Electron/i.test(navigator.userAgent)
 const isCapacitor = typeof window !== 'undefined' && !!(window.Capacitor || /Capacitor/i.test(navigator.userAgent))

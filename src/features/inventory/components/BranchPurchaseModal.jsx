@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { toast } from 'react-hot-toast'
 import { Plus, Trash2, PackagePlus, X } from 'lucide-react'
 import { useAuth } from '@/state/AuthContext.jsx'
@@ -6,7 +7,7 @@ import { useData } from '@/state/DataContext.jsx'
 import DatePicker from '@shared/components/DatePicker.jsx'
 
 function money(n) {
-  return Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+  return Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 const UNIT_OPTIONS = [
@@ -22,6 +23,7 @@ const UNIT_OPTIONS = [
 function emptyLine() {
   return {
     ingredientId: '',
+    search: '',
     name: '',
     category: '',
     unit: 'kg',
@@ -30,12 +32,13 @@ function emptyLine() {
     lowStock: '',
     expiry: '',
     isNew: false,
+    showDrop: false,
   }
 }
 
 /**
  * Multi-line branch purchase invoice.
- * Pick inventory items from dropdowns; fields stay visible and easy to verify.
+ * Searchable item dropdown; all line fields sit on one row.
  */
 export default function BranchPurchaseModal({
   open,
@@ -56,6 +59,9 @@ export default function BranchPurchaseModal({
     notes: '',
   })
   const [lines, setLines] = useState([emptyLine()])
+  const wrapRef = useRef(null)
+  const itemInputRefs = useRef({})
+  const [dropBox, setDropBox] = useState(null) // { idx, top, left, width }
 
   const inventoryOptions = useMemo(() => {
     return [...(items || [])]
@@ -99,6 +105,7 @@ export default function BranchPurchaseModal({
       setLines((initial.items || []).length
         ? initial.items.map(l => ({
           ingredientId: l.ingredientId || '',
+          search: l.name || '',
           name: l.name || '',
           category: l.category || '',
           unit: l.unit || 'kg',
@@ -107,6 +114,7 @@ export default function BranchPurchaseModal({
           lowStock: l.lowStock ?? '',
           expiry: l.expiry ? String(l.expiry).slice(0, 10) : '',
           isNew: !l.ingredientId,
+          showDrop: false,
         }))
         : [emptyLine()])
     } else {
@@ -120,6 +128,58 @@ export default function BranchPurchaseModal({
     }
   }, [open, initial, businessDate])
 
+  const openDropIdx = lines.findIndex(l => l.showDrop)
+
+  const syncDropBox = () => {
+    if (openDropIdx < 0) {
+      setDropBox(null)
+      return
+    }
+    const el = itemInputRefs.current[openDropIdx]
+    if (!el) {
+      setDropBox(null)
+      return
+    }
+    const r = el.getBoundingClientRect()
+    const width = Math.max(r.width, 280)
+    const maxH = 224
+    const spaceBelow = window.innerHeight - r.bottom - 8
+    const placeAbove = spaceBelow < 140 && r.top > spaceBelow
+    setDropBox({
+      idx: openDropIdx,
+      left: Math.min(r.left, window.innerWidth - width - 8),
+      width,
+      top: placeAbove ? Math.max(8, r.top - maxH - 4) : r.bottom + 4,
+      maxH: placeAbove ? Math.min(maxH, r.top - 8) : Math.min(maxH, spaceBelow),
+    })
+  }
+
+  useLayoutEffect(() => {
+    syncDropBox()
+  }, [openDropIdx, lines[openDropIdx]?.search, lines.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (openDropIdx < 0) return undefined
+    const onReposition = () => syncDropBox()
+    window.addEventListener('resize', onReposition)
+    window.addEventListener('scroll', onReposition, true)
+    return () => {
+      window.removeEventListener('resize', onReposition)
+      window.removeEventListener('scroll', onReposition, true)
+    }
+  }, [openDropIdx]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const onDoc = (e) => {
+      const t = e.target
+      if (t?.closest?.('[data-item-drop]')) return
+      if (t?.closest?.('[data-item-search]')) return
+      setLines(ls => ls.some(l => l.showDrop) ? ls.map(l => ({ ...l, showDrop: false })) : ls)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [])
+
   const invoiceTotal = useMemo(
     () => lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0),
     [lines],
@@ -129,29 +189,21 @@ export default function BranchPurchaseModal({
     setLines(ls => ls.map((l, i) => (i === idx ? { ...l, ...patch } : l)))
   }
 
-  const selectItem = (idx, ingredientId) => {
-    if (ingredientId === '__new__') {
-      updateLine(idx, {
-        ingredientId: '',
-        isNew: true,
-        name: '',
-        category: '',
-        unit: 'kg',
-        price: '',
-        lowStock: '',
-        expiry: '',
-        qty: lines[idx]?.qty || '',
-      })
-      return
-    }
-    if (!ingredientId) {
-      updateLine(idx, emptyLine())
-      return
-    }
-    const item = inventoryOptions.find(i => i.id === String(ingredientId))
-    if (!item) return
+  const matchesFor = (search) => {
+    const q = String(search || '').trim().toLowerCase()
+    if (!q) return inventoryOptions.slice(0, 40)
+    return inventoryOptions
+      .filter(i =>
+        i.name.toLowerCase().includes(q)
+        || i.category.toLowerCase().includes(q),
+      )
+      .slice(0, 40)
+  }
+
+  const pickExisting = (idx, item) => {
     updateLine(idx, {
       ingredientId: item.id,
+      search: item.name,
       name: item.name,
       category: item.category,
       unit: item.unit || 'kg',
@@ -159,6 +211,7 @@ export default function BranchPurchaseModal({
       lowStock: item.lowStock || '',
       expiry: item.expiry || '',
       isNew: false,
+      showDrop: false,
       qty: lines[idx]?.qty || '',
     })
     if (item.supplierId) {
@@ -166,22 +219,55 @@ export default function BranchPurchaseModal({
     }
   }
 
+  const markNewItem = (idx) => {
+    const typed = String(lines[idx]?.search || '').trim()
+    updateLine(idx, {
+      ingredientId: '',
+      isNew: true,
+      name: typed,
+      search: typed,
+      category: lines[idx]?.category || '',
+      unit: lines[idx]?.unit || 'kg',
+      price: lines[idx]?.price || '',
+      lowStock: lines[idx]?.lowStock || '',
+      expiry: lines[idx]?.expiry || '',
+      showDrop: false,
+    })
+  }
+
   const save = async (e) => {
     e.preventDefault()
     if (!form.supplierId) return toast.error('Select a supplier')
     if (!form.date) return toast.error('Date is required')
     const payloadItems = lines
-      .filter(l => String(l.name || '').trim() && Number(l.qty) > 0)
-      .map(l => ({
-        ingredientId: l.ingredientId || undefined,
-        name: String(l.name).trim(),
-        qty: Number(l.qty),
-        unit: l.unit || '',
-        price: Number(l.price) || 0,
-        category: l.category || '',
-        lowStock: Number(l.lowStock) || 0,
-        expiry: l.expiry || '',
-      }))
+      .map(l => {
+        const typed = String(l.name || l.search || '').trim()
+        if (!typed || !(Number(l.qty) > 0)) return null
+        // Prefer selected id; else exact name match; else create new on save (no id)
+        let ingredientId = l.ingredientId || ''
+        let name = typed
+        if (ingredientId) {
+          const picked = inventoryOptions.find(i => i.id === String(ingredientId))
+          if (picked) name = picked.name
+        } else {
+          const exact = inventoryOptions.find(i => i.name.toLowerCase() === typed.toLowerCase())
+          if (exact) {
+            ingredientId = exact.id
+            name = exact.name
+          }
+        }
+        return {
+          ingredientId: ingredientId || undefined,
+          name,
+          qty: Number(l.qty),
+          unit: l.unit || '',
+          price: Number(l.price) || 0,
+          category: l.category || '',
+          lowStock: Number(l.lowStock) || 0,
+          expiry: l.expiry || '',
+        }
+      })
+      .filter(Boolean)
     if (!payloadItems.length) return toast.error('Select at least one item with quantity')
 
     const supplier = (suppliers || []).find(s => String(s.id || s._id) === String(form.supplierId))
@@ -235,18 +321,19 @@ export default function BranchPurchaseModal({
   if (!open) return null
   const editing = !!(initial?.id || initial?._id)
 
-  const fieldClass = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100'
-  const labelClass = 'mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400'
+  const fieldClass = 'w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-900 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100'
+  const labelClass = 'mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 whitespace-nowrap'
 
   return (
     <div
       data-user-busy="1"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[1300] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-[2px]"
       onClick={(ev) => { if (ev.target === ev.currentTarget && !busy) onClose(false) }}
     >
       <form
+        ref={wrapRef}
         onSubmit={save}
-        className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl dark:bg-slate-900"
+        className="flex max-h-[94dvh] w-full max-w-7xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl dark:bg-slate-900"
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-emerald-50 to-white px-5 py-4 dark:border-slate-700 dark:from-emerald-950/40 dark:to-slate-900">
           <div className="flex items-start gap-3 min-w-0">
@@ -258,7 +345,7 @@ export default function BranchPurchaseModal({
                 {editing ? 'Edit purchase' : 'Add inventory'}
               </h3>
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Select items from dropdown, enter qty &amp; price, then save
+                Search or type a new item name — new names are added to inventory on save
               </p>
             </div>
           </div>
@@ -272,8 +359,7 @@ export default function BranchPurchaseModal({
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          {/* Invoice meta */}
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-700 dark:bg-slate-950/40">
             <div className="sm:col-span-2">
               <label className={labelClass}>Supplier *</label>
@@ -304,7 +390,6 @@ export default function BranchPurchaseModal({
             </div>
           </div>
 
-          {/* Items header */}
           <div className="flex items-center justify-between">
             <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Purchase items</div>
             <button
@@ -316,26 +401,25 @@ export default function BranchPurchaseModal({
             </button>
           </div>
 
-          {/* Item rows */}
-          <div className="space-y-3">
+          <div className="space-y-2">
             {lines.map((line, idx) => {
               const lineTotal = (Number(line.qty) || 0) * (Number(line.price) || 0)
-              const selectValue = line.isNew ? '__new__' : (line.ingredientId || '')
+              const itemLabel = line.name || line.search || ''
               return (
                 <div
                   key={idx}
-                  className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-950/50"
+                  className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm dark:border-slate-700 dark:bg-slate-950/50"
                 >
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                       Item {idx + 1}
-                      {line.isNew ? (
-                        <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">
-                          New
-                        </span>
-                      ) : line.ingredientId ? (
+                      {line.ingredientId ? (
                         <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                           Existing
+                        </span>
+                      ) : String(line.name || line.search || '').trim() ? (
+                        <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">
+                          New
                         </span>
                       ) : null}
                     </div>
@@ -350,38 +434,33 @@ export default function BranchPurchaseModal({
                     )}
                   </div>
 
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-12">
-                    <div className="lg:col-span-4 sm:col-span-2">
+                  <div className="grid w-full min-w-0 grid-cols-12 items-end gap-2">
+                    <div className="relative col-span-12 min-w-0 sm:col-span-3">
                       <label className={labelClass}>Item *</label>
-                      <select
+                      <input
+                        ref={(el) => { itemInputRefs.current[idx] = el }}
+                        data-item-search="1"
                         className={fieldClass}
-                        value={selectValue}
-                        onChange={e => selectItem(idx, e.target.value)}
-                      >
-                        <option value="">Select item…</option>
-                        <option value="__new__">+ Create new item</option>
-                        {inventoryOptions.map(it => (
-                          <option key={it.id} value={it.id}>
-                            {it.name}{it.category ? ` · ${it.category}` : ''} · stock {Number(it.qty || 0).toLocaleString()} {it.unit}
-                          </option>
-                        ))}
-                      </select>
+                        placeholder="Search or type new item…"
+                        value={itemLabel}
+                        onChange={e => {
+                          const v = e.target.value
+                          // Typing a non-selected name auto-creates on save (no need to click Create new)
+                          updateLine(idx, {
+                            search: v,
+                            name: v,
+                            ingredientId: '',
+                            isNew: true,
+                            showDrop: true,
+                          })
+                        }}
+                        onFocus={() => updateLine(idx, { showDrop: true })}
+                        autoComplete="off"
+                        required={!String(line.name || line.search || '').trim()}
+                      />
                     </div>
 
-                    {line.isNew && (
-                      <div className="lg:col-span-3 sm:col-span-2">
-                        <label className={labelClass}>New item name *</label>
-                        <input
-                          className={fieldClass}
-                          value={line.name}
-                          onChange={e => updateLine(idx, { name: e.target.value })}
-                          placeholder="e.g. Chicken breast"
-                          required={line.isNew}
-                        />
-                      </div>
-                    )}
-
-                    <div className="lg:col-span-2">
+                    <div className="col-span-4 min-w-0 sm:col-span-1">
                       <label className={labelClass}>Qty *</label>
                       <input
                         type="number"
@@ -394,7 +473,7 @@ export default function BranchPurchaseModal({
                       />
                     </div>
 
-                    <div className="lg:col-span-1">
+                    <div className="col-span-4 min-w-0 sm:col-span-1">
                       <label className={labelClass}>Unit</label>
                       <select
                         className={fieldClass}
@@ -411,7 +490,7 @@ export default function BranchPurchaseModal({
                       </select>
                     </div>
 
-                    <div className="lg:col-span-2">
+                    <div className="col-span-4 min-w-0 sm:col-span-1">
                       <label className={labelClass}>Price / unit</label>
                       <input
                         type="number"
@@ -424,14 +503,14 @@ export default function BranchPurchaseModal({
                       />
                     </div>
 
-                    <div className="lg:col-span-3">
+                    <div className="col-span-6 min-w-0 sm:col-span-2">
                       <label className={labelClass}>Category</label>
                       <input
                         list={`purchase-cat-${idx}`}
                         className={fieldClass}
                         value={line.category}
                         onChange={e => updateLine(idx, { category: e.target.value })}
-                        placeholder="Select or type…"
+                        placeholder="Type…"
                       />
                       <datalist id={`purchase-cat-${idx}`}>
                         {categoryOptions.map(c => (
@@ -440,7 +519,7 @@ export default function BranchPurchaseModal({
                       </datalist>
                     </div>
 
-                    <div className="lg:col-span-2">
+                    <div className="col-span-6 min-w-0 sm:col-span-1">
                       <label className={labelClass}>Low stock</label>
                       <input
                         type="number"
@@ -452,17 +531,19 @@ export default function BranchPurchaseModal({
                       />
                     </div>
 
-                    <div className="lg:col-span-3">
+                    <div className="col-span-6 min-w-0 sm:col-span-2">
                       <label className={labelClass}>Expiry</label>
-                      <DatePicker value={line.expiry || ''} onChange={v => updateLine(idx, { expiry: v || '' })} />
+                      <DatePicker
+                        compact
+                        value={line.expiry || ''}
+                        onChange={v => updateLine(idx, { expiry: v || '' })}
+                      />
                     </div>
 
-                    <div className="lg:col-span-4 flex items-end">
-                      <div className="w-full rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm dark:border-emerald-800 dark:bg-emerald-950/30">
-                        <span className="text-xs font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Line total</span>
-                        <div className="font-extrabold tabular-nums text-emerald-900 dark:text-emerald-100">
-                          PKR {money(lineTotal)}
-                        </div>
+                    <div className="col-span-6 min-w-0 sm:col-span-1">
+                      <label className={labelClass}>Line total</label>
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-sm font-extrabold tabular-nums text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100">
+                        PKR {money(lineTotal)}
                       </div>
                     </div>
                   </div>
@@ -508,6 +589,53 @@ export default function BranchPurchaseModal({
           </div>
         </div>
       </form>
+
+      {dropBox && openDropIdx >= 0 && createPortal(
+        (() => {
+          const line = lines[openDropIdx]
+          const matches = matchesFor(line?.search)
+          return (
+            <div
+              data-item-drop="1"
+              className="fixed z-[1400] overflow-auto rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-600 dark:bg-slate-900"
+              style={{
+                top: dropBox.top,
+                left: dropBox.left,
+                width: dropBox.width,
+                maxHeight: dropBox.maxH,
+              }}
+            >
+              {matches.map(it => (
+                <button
+                  key={it.id}
+                  type="button"
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-emerald-50 dark:hover:bg-slate-800"
+                  onMouseDown={(e) => { e.preventDefault(); pickExisting(openDropIdx, it) }}
+                >
+                  <span className="min-w-0 truncate font-medium">
+                    {it.name}
+                    {it.category ? <span className="font-normal text-slate-400"> · {it.category}</span> : null}
+                  </span>
+                  <span className="shrink-0 text-[11px] text-slate-500">
+                    {Number(it.qty || 0).toLocaleString()} {it.unit}
+                  </span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className="w-full border-t border-slate-100 px-3 py-2 text-left text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-slate-700 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                onMouseDown={(e) => { e.preventDefault(); markNewItem(openDropIdx) }}
+              >
+                + Create new item{String(line?.search || '').trim() ? `: “${String(line.search).trim()}”` : ''}
+              </button>
+              {!matches.length && (
+                <div className="px-3 py-2 text-xs text-slate-500">No matches — create as new</div>
+              )}
+            </div>
+          )
+        })(),
+        document.body,
+      )}
     </div>
   )
 }

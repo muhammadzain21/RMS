@@ -83,6 +83,9 @@ const SettingsSchema = new mongoose.Schema({
   // One-time copy of legacy unscoped tables/suppliers into this branch
   tablesCatalogSeeded: { type: Boolean, default: false },
   suppliersCatalogSeeded: { type: Boolean, default: false },
+  // Physical stock restrictions (on by default)
+  requirePhysicalStockAllItems: { type: Boolean, default: true }, // all inventory items must be counted before save
+  requirePhysicalStockBeforeDayClose: { type: Boolean, default: true }, // block day close until physical stock is saved
 }, { timestamps: true })
 
 SettingsSchema.index(

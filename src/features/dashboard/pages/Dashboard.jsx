@@ -350,11 +350,14 @@ export default function Dashboard() {
         return true
       })
       .reduce((a, r) => a + num(r.amount), 0)
-    // Net = total sales − cash deductions (pay out, cash expense, delivery, tips, staff advances, staff food)
-    const netSales = total - payOut - cashExpenses - deliveryCharges - tips - staffAdvances - staffFood
+    // Net = total sales − cash deductions (pay out, cash expense, delivery, tips, staff advances)
+    // Staff food is tracked separately and is not subtracted from net sales
+    const netSales = total - payOut - cashExpenses - deliveryCharges - tips - staffAdvances
     const grossVsNet = total - netSales
-    // Cash summary net = gross cash sales − discount − delivery − tips
-    const cashNetSales = cashSales - discount - deliveryCharges - tips
+    // Cash summary net = gross cash sales − discount − delivery − tips − advances − cash expense − pay out + pay in
+    const cashNetSales = cashSales - discount - deliveryCharges - tips - staffAdvances - cashExpenses - payOut + payIn
+    // Gross sales card: net = gross − discount − delivery − tips
+    const grossNetSales = total - discount - deliveryCharges - tips
     const billSize = transactions ? total / transactions : 0
     return {
       transactions,
@@ -375,6 +378,7 @@ export default function Dashboard() {
       payOut,
       netSales,
       cashNetSales,
+      grossNetSales,
       grossVsNet,
     }
   }, [daySales, state.expenses, dayExpenses, dayPayInOuts, state.payInOuts, state.cashOpenings, state.daybook, selectedDate, dayStaffAdvances])
@@ -539,6 +543,11 @@ export default function Dashboard() {
       { type: 'Staff Food', amount: buckets.staff },
     ]
   }, [daySales])
+
+  const paymentTotal = useMemo(
+    () => paymentRows.reduce((a, r) => a + num(r.amount), 0),
+    [paymentRows]
+  )
 
   const authHeaders = useMemo(
     () => ({ ...(token ? { Authorization: `Bearer ${token}` } : {}) }),
@@ -825,6 +834,7 @@ export default function Dashboard() {
       dayClose: dayCloseForDate,
       timeBuckets: timeBuckets.rows,
       paymentRows,
+      paymentTotal,
       hrRows,
       hrAttendanceRows: hrAttendanceTable.rows,
       hrStats: hrAttendanceTable.stats,
@@ -841,6 +851,7 @@ export default function Dashboard() {
       meterReadings,
       timeBuckets.rows,
       paymentRows,
+      paymentTotal,
       hrRows,
       hrAttendanceTable,
     ]
@@ -863,7 +874,7 @@ export default function Dashboard() {
           { label: 'New customers', amount: String(p.customers.newCount) },
           { label: 'Customers', amount: String(p.customers.oldCount) },
         ]) +
-        reportSec('Day summary') +
+        reportSec('Sales summary') +
         reportTable({
           headers: ['Gross sales', 'Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'],
           rows: [[
@@ -888,15 +899,29 @@ export default function Dashboard() {
             fmt(ss.netSales),
           ]],
         }) +
+        reportSec('Gross sales') +
+        reportTable({
+          headers: ['Gross sale', 'Discount', 'Delivery', 'Tips', 'Net sales'],
+          rows: [[
+            fmt(ss.total),
+            fmt(ss.discount),
+            fmt(ss.deliveryCharges),
+            fmt(ss.tips),
+            fmt(ss.grossNetSales),
+          ]],
+        }) +
         reportSec('Cash summary') +
         reportTable({
-          headers: ['Opening cash', 'Gross cash sales', 'Discount', 'Delivery charges', 'Tips', 'Net sales'],
+          headers: ['Gross cash sales', 'Discount', 'Delivery charges', 'Tips', 'Advance', 'Cash expense', 'Pay In', 'Pay Out', 'Net cash'],
           rows: [[
-            fmt(ss.openingCash),
             fmt(ss.cashSales),
             fmt(ss.discount),
             fmt(ss.deliveryCharges),
             fmt(ss.tips),
+            fmt(ss.staffAdvances),
+            fmt(ss.cashExpenses),
+            fmt(ss.payIn),
+            fmt(ss.payOut),
             fmt(ss.cashNetSales),
           ]],
         }) +
@@ -924,7 +949,10 @@ export default function Dashboard() {
         reportSec('Payment analysis') +
         reportTable({
           headers: ['Payment type', 'Amount'],
-          rows: p.paymentRows.map(r => [r.type, fmt(r.amount)]),
+          rows: [
+            ...p.paymentRows.map(r => [r.type, fmt(r.amount)]),
+            ...(p.paymentRows.length ? [['Total', fmt(p.paymentTotal)]] : []),
+          ],
           emptyText: 'No payment breakdown',
         }) +
         reportSec('HR information — by designation') +
@@ -995,26 +1023,34 @@ export default function Dashboard() {
         ['KPI', 'Electricity Meter', p.electricityMeter].map(v => `"${v}"`).join(','),
         ['KPI', 'New Customers', p.customers.newCount].map(v => `"${v}"`).join(','),
         ['KPI', 'Customers', p.customers.oldCount].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Gross sales', p.salesSummary.total].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Opening cash', p.salesSummary.openingCash].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Cash sales', p.salesSummary.cashSales].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Card sales', p.salesSummary.cardSales].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Bank sales', p.salesSummary.bankSales].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Foodpanda', p.salesSummary.foodpandaSales].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Staff food', p.salesSummary.staffFood].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Staff advances', p.salesSummary.staffAdvances].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Delivery', p.salesSummary.deliveryCharges].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Tips', p.salesSummary.tips].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Pay In', p.salesSummary.payIn].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Pay Out', p.salesSummary.payOut].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Expense cash', p.salesSummary.cashExpenses].map(v => `"${v}"`).join(','),
-        ['Day Summary', 'Net sales', p.salesSummary.netSales].map(v => `"${v}"`).join(','),
-        ['Cash Summary', 'Opening cash', p.salesSummary.openingCash].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Gross sales', p.salesSummary.total].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Opening cash', p.salesSummary.openingCash].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Cash sales', p.salesSummary.cashSales].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Card sales', p.salesSummary.cardSales].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Bank sales', p.salesSummary.bankSales].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Foodpanda', p.salesSummary.foodpandaSales].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Staff food', p.salesSummary.staffFood].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Staff advances', p.salesSummary.staffAdvances].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Delivery', p.salesSummary.deliveryCharges].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Tips', p.salesSummary.tips].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Pay In', p.salesSummary.payIn].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Pay Out', p.salesSummary.payOut].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Expense cash', p.salesSummary.cashExpenses].map(v => `"${v}"`).join(','),
+        ['Sales Summary', 'Net sales', p.salesSummary.netSales].map(v => `"${v}"`).join(','),
+        ['Gross Sales', 'Gross sale', p.salesSummary.total].map(v => `"${v}"`).join(','),
+        ['Gross Sales', 'Discount', p.salesSummary.discount].map(v => `"${v}"`).join(','),
+        ['Gross Sales', 'Delivery', p.salesSummary.deliveryCharges].map(v => `"${v}"`).join(','),
+        ['Gross Sales', 'Tips', p.salesSummary.tips].map(v => `"${v}"`).join(','),
+        ['Gross Sales', 'Net sales', p.salesSummary.grossNetSales].map(v => `"${v}"`).join(','),
         ['Cash Summary', 'Gross cash sales', p.salesSummary.cashSales].map(v => `"${v}"`).join(','),
         ['Cash Summary', 'Discount', p.salesSummary.discount].map(v => `"${v}"`).join(','),
         ['Cash Summary', 'Delivery charges', p.salesSummary.deliveryCharges].map(v => `"${v}"`).join(','),
         ['Cash Summary', 'Tips', p.salesSummary.tips].map(v => `"${v}"`).join(','),
-        ['Cash Summary', 'Net sales', p.salesSummary.cashNetSales].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Advance', p.salesSummary.staffAdvances].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Cash expense', p.salesSummary.cashExpenses].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Pay In', p.salesSummary.payIn].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Pay Out', p.salesSummary.payOut].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Net cash', p.salesSummary.cashNetSales].map(v => `"${v}"`).join(','),
         ...(p.dayClose ? [
           ['Day Closing', 'Cash handover', p.dayClose.handovers].map(v => `"${v}"`).join(','),
           ['Day Closing', 'Handover name', p.dayClose.handoverTo || ''].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','),
@@ -1028,6 +1064,9 @@ export default function Dashboard() {
           ['Day Closing', 'Status', 'Not closed'].map(v => `"${v}"`).join(','),
         ]),
         ...p.paymentRows.map(r => ['Payment', r.type, r.amount].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
+        ...(p.paymentRows.length
+          ? [['Payment', 'Total', p.paymentTotal].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')]
+          : []),
         ...p.hrRows.map(r => ['HR', r.designation, r.present].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
         ...(p.hrAttendanceRows || []).map(r => ['Attendance', r.staffName, r.status, r.checkIn || '', r.checkOut || '', r.lateMinutes || 0, r.earlyOutMinutes || 0].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
       ]
@@ -1136,31 +1175,62 @@ export default function Dashboard() {
         </div>
       )}
 
-      <Panel title="Cash Summary" icon={Banknote}>
+      <Panel title="Gross Sales" icon={Receipt}>
         <div className="space-y-3">
           <div className="table-scroll overflow-x-auto">
             <table className="dash-tbl">
               <thead>
                 <tr>
-                  {['Opening cash', 'Gross cash sales', 'Discount', 'Delivery charges', 'Tips', 'Net sales'].map(h => (
+                  {['Gross sale', 'Discount', 'Delivery', 'Tips', 'Net sales'].map(h => (
                     <th key={h} className="col-center">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td className="col-center col-num">{fmtMoney(salesSummary.openingCash)}</td>
+                  <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.total)}</td>
+                  <td className="col-center col-num text-amber-700 dark:text-amber-400">{fmtMoney(salesSummary.discount)}</td>
+                  <td className="col-center col-num text-orange-600 dark:text-orange-400">{fmtMoney(salesSummary.deliveryCharges)}</td>
+                  <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.tips)}</td>
+                  <td className="col-center col-num font-bold text-blue-700 dark:text-blue-300">{fmtMoney(salesSummary.grossNetSales)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-[var(--color-text-muted)]">
+            Net sales = gross sale − discount − delivery − tips.
+          </p>
+        </div>
+      </Panel>
+
+      <Panel title="Cash Summary" icon={Banknote}>
+        <div className="space-y-3">
+          <div className="table-scroll overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  {['Gross cash sales', 'Discount', 'Delivery charges', 'Tips', 'Advance', 'Cash expense', 'Pay In', 'Pay Out', 'Net cash'].map(h => (
+                    <th key={h} className="col-center">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
                   <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.cashSales)}</td>
                   <td className="col-center col-num text-amber-700 dark:text-amber-400">{fmtMoney(salesSummary.discount)}</td>
                   <td className="col-center col-num text-orange-600 dark:text-orange-400">{fmtMoney(salesSummary.deliveryCharges)}</td>
                   <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.tips)}</td>
+                  <td className="col-center col-num text-indigo-600 dark:text-indigo-400">{fmtMoney(salesSummary.staffAdvances)}</td>
+                  <td className="col-center col-num text-fuchsia-600 dark:text-fuchsia-400">{fmtMoney(salesSummary.cashExpenses)}</td>
+                  <td className="col-center col-num text-emerald-600 dark:text-emerald-400">{fmtMoney(salesSummary.payIn)}</td>
+                  <td className="col-center col-num text-red-600 dark:text-red-400">{fmtMoney(salesSummary.payOut)}</td>
                   <td className="col-center col-num font-bold text-blue-700 dark:text-blue-300">{fmtMoney(salesSummary.cashNetSales)}</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <p className="text-xs text-[var(--color-text-muted)]">
-            Net sales = gross cash sales − discount − delivery charges − tips.
+            Net cash = gross cash sales − discount − delivery − tips − advance − cash expense − pay out + pay in.
           </p>
         </div>
       </Panel>
@@ -1258,7 +1328,7 @@ export default function Dashboard() {
         </div>
       </Panel>
 
-      <Panel title="Day Summary" icon={BarChart3}>
+      <Panel title="Sales Summary" icon={BarChart3}>
         <div className="space-y-4">
           <div className="table-scroll overflow-x-auto">
             <table className="dash-tbl">
@@ -1305,7 +1375,7 @@ export default function Dashboard() {
             </table>
           </div>
           <p className="text-xs text-[var(--color-text-muted)]">
-            Expense cash is for the selected date only. Net sales = total sales − pay out − cash expense − delivery − tips − staff advances − staff food.
+            Expense cash is for the selected date only. Net sales = total sales − pay out − cash expense − delivery − tips − staff advances.
           </p>
         </div>
       </Panel>
@@ -1591,6 +1661,12 @@ export default function Dashboard() {
                     <td className="col-num font-semibold">{fmtMoney(r.amount)}</td>
                   </tr>
                 ))}
+                {paymentRows.length > 0 && (
+                  <tr className="border-t-2 border-slate-200 dark:border-slate-600">
+                    <td className="col-wrap font-bold">Total</td>
+                    <td className="col-num font-bold text-blue-700 dark:text-blue-300">{fmtMoney(paymentTotal)}</td>
+                  </tr>
+                )}
                 {paymentRows.length === 0 && (
                   <tr>
                     <td colSpan={2} className="col-center py-6 text-[var(--color-text-muted)]">No payment rows</td>

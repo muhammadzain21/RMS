@@ -69,37 +69,6 @@ const DangerButton = ({ onClick, children, disabled }) => (
   </button>
 )
 
-function CollectionGrid({ targets, selected, onToggle, loading }) {
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
-      {targets.map(t => (
-        <label
-          key={t.key}
-          className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer ${
-            selected.has(t.key)
-              ? 'border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30'
-              : 'border-gray-200 dark:border-gray-700'
-          }`}
-        >
-          <span className="flex items-center gap-2 min-w-0">
-            <input
-              type="checkbox"
-              className="w-4 h-4 rounded"
-              checked={selected.has(t.key)}
-              onChange={() => onToggle(t.key)}
-            />
-            <span className="truncate font-medium text-gray-800 dark:text-gray-100">{t.label}</span>
-          </span>
-          <span className="text-xs font-bold text-slate-500 whitespace-nowrap">{Number(t.count || 0).toLocaleString()}</span>
-        </label>
-      ))}
-      {!targets.length && !loading && (
-        <div className="col-span-full text-sm text-slate-500 py-4 text-center">No collections loaded</div>
-      )}
-    </div>
-  )
-}
-
 function RestoreSummaryDialog({ summary, onClose }) {
   if (!summary) return null
   const rows = (Array.isArray(summary.results) ? summary.results : [])
@@ -185,7 +154,8 @@ export default function BackupSecurity() {
   const { activeBranch, activeBranchId, isAllBranches, requireBranch } = useBranch()
   const { confirm, ConfirmDialog } = useConfirm()
   const s = state.settings || {}
-  const API = import.meta.env.VITE_API_BASE || 'http://localhost:5000'
+  const getAPI = () => ((typeof window !== 'undefined' && window.API_BASE) || import.meta.env.VITE_API_BASE || 'http://localhost:5000')
+  const API = getAPI()
   const branchLabel = activeBranch?.name || activeBranch?.code || ''
 
   const [scope, setScope] = useState('branch') // 'branch' | 'global'
@@ -360,10 +330,6 @@ export default function BackupSecurity() {
     }
   }
 
-  const [globalTargets, setGlobalTargets] = useState([])
-  const [selectedGlobalCols, setSelectedGlobalCols] = useState(() => new Set())
-  const [globalTargetsLoading, setGlobalTargetsLoading] = useState(false)
-  const [purgeBusy, setPurgeBusy] = useState(false)
   const [restoreSummary, setRestoreSummary] = useState(null)
   const [restoreBusy, setRestoreBusy] = useState(false)
 
@@ -374,72 +340,6 @@ export default function BackupSecurity() {
   const closeRestoreSummary = () => {
     setRestoreSummary(null)
     window.location.reload()
-  }
-
-  const loadGlobalTargets = async () => {
-    if (!token) return
-    setGlobalTargetsLoading(true)
-    try {
-      const res = await fetch(`${API}/api/backup/global-targets`, { headers: authOnly, cache: 'no-store' })
-      const j = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(j.error || 'Failed to load global collections')
-      const list = Array.isArray(j.targets) ? j.targets : []
-      setGlobalTargets(list)
-      setSelectedGlobalCols(new Set(list.filter(t => Number(t.count) > 0 && !t.preserveOnPurge).map(t => t.key)))
-    } catch (e) {
-      setGlobalTargets([])
-      toast.error(e.message || 'Could not load global collections')
-    } finally {
-      setGlobalTargetsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    if (scope === 'global') loadGlobalTargets()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope, token])
-
-  const toggleSet = (setter) => (key) => {
-    setter(prev => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
-  }
-
-  const purgeGlobalSelected = async ({ all = false, includeUsers = false } = {}) => {
-    const keys = all
-      ? globalTargets.filter(t => includeUsers || !t.preserveOnPurge).map(t => t.key)
-      : [...selectedGlobalCols]
-    if (!keys.length) {
-      toast.error('Select at least one collection')
-      return
-    }
-    const confirmed = await confirm({
-      title: all ? 'Purge ALL global data?' : 'Purge selected global collections?',
-      message: all
-        ? `This deletes data across EVERY branch${includeUsers ? ' including users' : ' (users kept)'}. Prefer branch purge when cleaning one location.`
-        : `Delete ${keys.length} collection(s) globally (all branches)?`,
-      confirmStyle: 'danger',
-    })
-    if (!confirmed) return
-    setPurgeBusy(true)
-    try {
-      const res = await fetch(`${API}/api/backup/purge-global`, {
-        method: 'POST',
-        headers: authOnly,
-        body: JSON.stringify(all ? { all: true, includeUsers } : { collections: keys, includeUsers }),
-      })
-      const j = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(j.error || 'Purge failed')
-      toast.success(`Deleted ${j.totalDeleted || 0} record(s) globally`)
-      await loadGlobalTargets()
-    } catch (e) {
-      toast.error(e.message || 'Failed to purge global data')
-    } finally {
-      setPurgeBusy(false)
-    }
   }
 
   const deleteAllData = async (includeUsers = false) => {
@@ -606,35 +506,6 @@ export default function BackupSecurity() {
               </div>
             </CardBody>
           </Card>
-
-          <Card>
-            <CardHeader
-              title="Manage global collections"
-              icon=""
-            />
-            <CardBody>
-              <div className="flex flex-wrap gap-2 mb-3">
-                <SecondaryButton onClick={loadGlobalTargets}>{globalTargetsLoading ? 'Loading…' : 'Refresh counts'}</SecondaryButton>
-                <SecondaryButton onClick={() => setSelectedGlobalCols(new Set(globalTargets.filter(t => !t.preserveOnPurge).map(t => t.key)))}>Select all (no users)</SecondaryButton>
-                <SecondaryButton onClick={() => setSelectedGlobalCols(new Set(globalTargets.filter(t => Number(t.count) > 0 && !t.preserveOnPurge).map(t => t.key)))}>Select with data</SecondaryButton>
-                <SecondaryButton onClick={() => setSelectedGlobalCols(new Set())}>Clear</SecondaryButton>
-              </div>
-              <CollectionGrid
-                targets={globalTargets}
-                selected={selectedGlobalCols}
-                onToggle={toggleSet(setSelectedGlobalCols)}
-                loading={globalTargetsLoading}
-              />
-              <div className="flex flex-wrap gap-3 pt-2">
-                <DangerButton disabled={purgeBusy} onClick={() => purgeGlobalSelected({ all: false })}>
-                  {purgeBusy ? 'Purging…' : `Purge selected (${selectedGlobalCols.size})`}
-                </DangerButton>
-                <DangerButton disabled={purgeBusy} onClick={() => purgeGlobalSelected({ all: true, includeUsers: false })}>
-                  Purge all global (keep users)
-                </DangerButton>
-              </div>
-            </CardBody>
-          </Card>
         </>
       )}
 
@@ -716,6 +587,7 @@ export default function BackupSecurity() {
           </div>
         </CardBody>
       </Card>
+
     </div>
   )
 }

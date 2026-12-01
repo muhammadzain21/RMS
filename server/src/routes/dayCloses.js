@@ -185,6 +185,48 @@ router.post('/', requireRole('Admin','Manager'), async (req, res, next) => {
       })
     }
 
+    // Optional: require physical stock saved before day close
+    if (!syncForce) {
+      try {
+        const { getSettingsLean } = await import('../utils/settingsScope.js')
+        const settings = await getSettingsLean(branchIdForClose)
+        if (settings?.requirePhysicalStockBeforeDayClose !== false) {
+          const PhysicalCount = (await import('../models/PhysicalCount.js')).default
+          const Ingredient = (await import('../models/Ingredient.js')).default
+          const { mergeBranchFilter } = await import('../utils/branchScope.js')
+          const phys = await PhysicalCount.findOne({ date: String(date) }).lean()
+          const rawCounts = phys?.counts
+          const counts = rawCounts instanceof Map
+            ? Object.fromEntries(rawCounts.entries())
+            : (rawCounts && typeof rawCounts === 'object' ? { ...rawCounts } : {})
+          const hasAny = Object.keys(counts).length > 0
+          if (!phys || !hasAny) {
+            return res.status(400).json({
+              error: 'Save physical stock before day close',
+              code: 'PHYSICAL_STOCK_REQUIRED',
+            })
+          }
+          if (settings?.requirePhysicalStockAllItems !== false) {
+            let filter = {}
+            try { filter = mergeBranchFilter(req, filter) } catch { /* ignore */ }
+            const ings = await Ingredient.find(filter, { name: 1 }).lean()
+            const missing = (ings || [])
+              .map(i => String(i.name || '').trim())
+              .filter(Boolean)
+              .filter(name => !Object.prototype.hasOwnProperty.call(counts, name) || !Number.isFinite(Number(counts[name])))
+            if (missing.length) {
+              return res.status(400).json({
+                error: `Physical stock incomplete — ${missing.length} inventory item(s) not counted`,
+                code: 'PHYSICAL_STOCK_INCOMPLETE',
+                missing: missing.slice(0, 40),
+                missingCount: missing.length,
+              })
+            }
+          }
+        }
+      } catch { /* ignore settings/physical lookup errors */ }
+    }
+
     const rec = await DayClose.create(stampBranchId(req, {
       date,
       openingCash: Number(body.openingCash||0),

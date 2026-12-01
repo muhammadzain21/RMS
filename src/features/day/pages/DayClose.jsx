@@ -46,10 +46,73 @@ export default function DayClose() {
  const [leftAtCounter, setLeftAtCounter] = useState('')
  const [waterMeterReading, setWaterMeterReading] = useState('')
  const [electricityMeterReading, setElectricityMeterReading] = useState('')
+ const [physicalStockOk, setPhysicalStockOk] = useState(true)
+ const [physicalStockMsg, setPhysicalStockMsg] = useState('')
+
+ const requirePhysicalBeforeClose = state?.settings?.requirePhysicalStockBeforeDayClose !== false
+ const requirePhysicalAllItems = state?.settings?.requirePhysicalStockAllItems !== false
 
  // lock if date closed
  const closedDates = useMemo(() => new Set((state.dayCloses||[]).map(d => d.date)), [state.dayCloses])
  const isSelectedDateClosed = closedDates.has(date)
+
+ // When restriction is on, verify physical stock was saved for this date
+ useEffect(() => {
+   let cancelled = false
+   const check = async () => {
+     if (!requirePhysicalBeforeClose || isSelectedDateClosed) {
+       if (!cancelled) {
+         setPhysicalStockOk(true)
+         setPhysicalStockMsg('')
+       }
+       return
+     }
+     try {
+       const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+       const [physRes, ingRes] = await Promise.all([
+         fetch(`${API}/api/inventory-snapshots/physical?date=${encodeURIComponent(date)}`, { headers, cache: 'no-store' }),
+         requirePhysicalAllItems
+           ? fetch(`${API}/api/ingredients`, { headers, cache: 'no-store' })
+           : Promise.resolve(null),
+       ])
+       if (cancelled) return
+       if (!physRes.ok) {
+         setPhysicalStockOk(false)
+         setPhysicalStockMsg('Save physical stock before day close')
+         return
+       }
+       const phys = await physRes.json().catch(() => ({}))
+       const counts = phys?.counts && typeof phys.counts === 'object' ? phys.counts : {}
+       const counted = Object.keys(counts).filter(k => counts[k] !== '' && counts[k] != null && Number.isFinite(Number(counts[k])))
+       if (!counted.length) {
+         setPhysicalStockOk(false)
+         setPhysicalStockMsg('Save physical stock before day close')
+         return
+       }
+       if (requirePhysicalAllItems && ingRes?.ok) {
+         const ings = await ingRes.json().catch(() => [])
+         const names = (Array.isArray(ings) ? ings : [])
+           .map(i => String(i.name || '').trim())
+           .filter(Boolean)
+         const missing = names.filter(n => !Object.prototype.hasOwnProperty.call(counts, n) || !Number.isFinite(Number(counts[n])))
+         if (missing.length) {
+           setPhysicalStockOk(false)
+           setPhysicalStockMsg(`Physical stock incomplete — ${missing.length} item(s) not counted`)
+           return
+         }
+       }
+       setPhysicalStockOk(true)
+       setPhysicalStockMsg('')
+     } catch {
+       if (!cancelled) {
+         setPhysicalStockOk(false)
+         setPhysicalStockMsg('Could not verify physical stock — save it before day close')
+       }
+     }
+   }
+   check()
+   return () => { cancelled = true }
+ }, [API, token, date, requirePhysicalBeforeClose, requirePhysicalAllItems, isSelectedDateClosed])
 
  // derive numbers
  const openingCash = useMemo(() => {
@@ -230,6 +293,10 @@ export default function DayClose() {
  const onCloseDay = async (e) => {
  e.preventDefault()
  if (isSelectedDateClosed) { toast.error('This date is already closed.'); return }
+ if (requirePhysicalBeforeClose && !physicalStockOk) {
+   toast.error(physicalStockMsg || 'Save physical stock before day close')
+   return
+ }
  // Fresh server-side checks right before confirm (don't trust stale UI alone)
  try {
   const expParams = new URLSearchParams({ from: date, to: date, status: 'pending', limit: '200', page: '1' })
@@ -348,6 +415,12 @@ export default function DayClose() {
   }
   if (err?.code === 'OPEN_RECALLS' || /recall/i.test(String(err?.error || ''))) {
    toast.error(err.error || 'Clear open recalls before day close.')
+   return
+  }
+  if (err?.code === 'PHYSICAL_STOCK_REQUIRED' || err?.code === 'PHYSICAL_STOCK_INCOMPLETE' || /physical stock/i.test(String(err?.error || ''))) {
+   setPhysicalStockOk(false)
+   setPhysicalStockMsg(err.error || 'Save physical stock before day close')
+   toast.error(err.error || 'Save physical stock before day close')
    return
   }
   throw new Error(err?.error || `Failed to close day (${res.status})`)
@@ -688,6 +761,23 @@ export default function DayClose() {
  </div>
  )}
 
+ {requirePhysicalBeforeClose && !physicalStockOk && !isSelectedDateClosed && (
+ <div className="mb-4 p-4 rounded-lg bg-violet-50 border border-violet-200 dark:bg-violet-900/20 dark:border-violet-800">
+  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-violet-900 dark:text-violet-100">
+   <div>
+    <div className="font-semibold">Save physical stock before day close</div>
+    <div className="text-sm mt-0.5">{physicalStockMsg || 'Physical stock must be saved for this date first.'}</div>
+   </div>
+   <Link
+    to="/inventory/physical-stock"
+    className="inline-flex items-center justify-center px-3 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition-colors"
+   >
+    Open Physical Stock
+   </Link>
+  </div>
+ </div>
+ )}
+
  {hasPendingExpenses && !isSelectedDateClosed && (
  <div className="mb-4 p-4 rounded-lg bg-amber-50 border border-amber-200 dark:bg-amber-900/20 dark:border-amber-800">
   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-amber-900 dark:text-amber-100">
@@ -799,7 +889,7 @@ export default function DayClose() {
    </div>
   </div>
  </div>
- <div className="lg:col-span-2"><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Note</label><input value={note} onChange={e=>setNote(e.target.value)} className="w-full px-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-blue-500" placeholder="Optional note about day close..." /></div> <div className="lg:col-span-4"><button disabled={isSelectedDateClosed || hasOpenRecalls || hasPendingExpenses} className="w-full px-6 py-3 rounded-xl bg-gradient-to-r from-gray-900 to-gray-800 text-white font-semibold shadow-lg hover:shadow-xl transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed dark:from-white dark:to-gray-200 dark:text-gray-900">
+ <div className="lg:col-span-2"><label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Note</label><input value={note} onChange={e=>setNote(e.target.value)} className="w-full px-3 py-2 border rounded-lg bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-blue-500" placeholder="Optional note about day close..." /></div> <div className="lg:col-span-4"><button disabled={isSelectedDateClosed || hasOpenRecalls || hasPendingExpenses || (requirePhysicalBeforeClose && !physicalStockOk)} className="w-full px-6 py-3 rounded-xl bg-gradient-to-r from-gray-900 to-gray-800 text-white font-semibold shadow-lg hover:shadow-xl transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed dark:from-white dark:to-gray-200 dark:text-gray-900">
  {isSelectedDateClosed
   ? 'Day Already Closed'
   : hasOpenRecalls

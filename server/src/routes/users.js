@@ -191,13 +191,15 @@ router.post('/', async (req, res, next) => {
     const grantable = hq ? null : await resolveActorGrantablePaths(req.user)
     const accessPatch = pageAccessUpdates(req.body, { grantable })
     const passwordHash = await bcrypt.hash(password, 10)
+    const extraBranches = Array.isArray(branchIds) ? branchIds.map(String).filter(Boolean) : []
+    const allBranches = [...new Set([home, ...extraBranches].filter(Boolean))]
     const created = await User.create({
       username,
       passwordHash,
       role,
       staffId,
       homeBranchId: home,
-      branchIds: Array.isArray(branchIds) ? branchIds.map(String).filter(Boolean) : [],
+      branchIds: allBranches,
       isHq: role === 'Admin' || role === 'SuperAdmin' ? true : !!isHq,
       ...accessPatch,
     })
@@ -252,8 +254,14 @@ router.patch('/:id', async (req, res, next) => {
       updates.homeBranchId = home
     }
 
-    if (branchIds !== undefined) {
-      updates.branchIds = Array.isArray(branchIds) ? branchIds.map(String).filter(Boolean) : []
+    if (branchIds !== undefined || homeBranchId !== undefined) {
+      const nextHome = updates.homeBranchId !== undefined
+        ? String(updates.homeBranchId || '')
+        : String(target.homeBranchId || '')
+      const incoming = branchIds !== undefined
+        ? (Array.isArray(branchIds) ? branchIds.map(String).filter(Boolean) : [])
+        : (Array.isArray(target.branchIds) ? target.branchIds.map(String) : [])
+      updates.branchIds = [...new Set([nextHome, ...incoming].filter(Boolean))]
     }
     if (isHq !== undefined && hq) updates.isHq = !!isHq
     if (role === 'Admin' || role === 'SuperAdmin') updates.isHq = true

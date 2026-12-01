@@ -8,13 +8,35 @@ import DatePicker from '@shared/components/DatePicker.jsx'
 import { previewHtmlReport, downloadHtmlReport, wrapReportDoc, reportSummary, reportSec, reportTable } from '@shared/utils/reportDoc.js'
 import { round2, disp2 } from '@shared/utils/numberFormat.js'
 
+/** Clean float noise in physical count maps (1.1400000000000001 → "1.14"). */
+function normalizePhysicalCounts(counts) {
+  const out = {}
+  for (const [k, v] of Object.entries(counts || {})) {
+    if (v === '' || v == null) {
+      out[k] = ''
+      continue
+    }
+    const n = Number(v)
+    out[k] = Number.isFinite(n) ? disp2(n) : String(v)
+  }
+  return out
+}
+
+function physicalInputValue(v) {
+  if (v === '' || v == null) return ''
+  if (typeof v === 'number' && Number.isFinite(v)) return disp2(v)
+  const n = Number(v)
+  // Only rewrite pure numeric strings that already look like float noise
+  if (Number.isFinite(n) && String(v).includes('00000')) return disp2(n)
+  return String(v)
+}
+
 export default function DailyStockView({ embedded = false } = {}) {
  const { state, businessDate, dispatch } = useData()
  const { token, user } = useAuth()
  const API = import.meta.env.VITE_API_BASE || 'http://localhost:5000'
  const { from: fromDate, setFrom: setFromDate, to: toDate, setTo: setToDate } = useBusinessDateFilter()
  const [closingSnapshot, setClosingSnapshot] = useState(null)
- const [openingSnapshot, setOpeningSnapshot] = useState(null)
  const [physicalMap, setPhysicalMap] = useState({})
  const [savingPhysical, setSavingPhysical] = useState(false)
  const [tab, setTab] = useState('cons')
@@ -26,15 +48,13 @@ export default function DailyStockView({ embedded = false } = {}) {
    let cancelled = false
    const fetchSnapshots = async () => {
      try {
-       const [closingRes, openingRes, physRes] = await Promise.all([
+       const [closingRes, physRes] = await Promise.all([
          fetch(`${API}/api/inventory-snapshots?date=${encodeURIComponent(toDate)}`, { headers: authHeaders, cache: 'no-store' }),
-         fetch(`${API}/api/inventory-snapshots/opening?date=${encodeURIComponent(fromDate)}`, { headers: authHeaders, cache: 'no-store' }),
          fetch(`${API}/api/inventory-snapshots/physical?date=${encodeURIComponent(toDate)}`, { headers: authHeaders, cache: 'no-store' }),
        ])
        if (!cancelled) {
          if (closingRes.ok) setClosingSnapshot(await closingRes.json())
-         if (openingRes.ok) setOpeningSnapshot(await openingRes.json())
-         if (physRes.ok) { const p = await physRes.json().catch(() => null); setPhysicalMap(p?.counts || {}) }
+         if (physRes.ok) { const p = await physRes.json().catch(() => null); setPhysicalMap(normalizePhysicalCounts(p?.counts || {})) }
        }
      } catch {}
    }
@@ -57,14 +77,6 @@ export default function DailyStockView({ embedded = false } = {}) {
  const findIng = (name) => ingByName.get(name) || ingByNormName.get(norm(name)) || ingByNoSpace.get(norm(name).replace(/\s+/g, ''))
 
  // Build lookup maps from snapshots
- const openingStockMap = useMemo(() => {
-   const m = new Map()
-   if (openingSnapshot?.items) {
-     openingSnapshot.items.forEach(it => m.set(it.name, Number(it.qty || 0)))
-   }
-   return m
- }, [openingSnapshot])
-
  const closingStockMap = useMemo(() => {
    const m = new Map()
    if (closingSnapshot?.items) {
@@ -145,12 +157,12 @@ export default function DailyStockView({ embedded = false } = {}) {
  const inv = findIng(ingName)
  const displayName = inv?.name || ingName
  const unit = inv?.unit || ''
- // Opening: prior-day snapshot; Closing: same-day snapshot if saved, else live qty
- const snapOpening = openingStockMap.get(displayName) || openingStockMap.get(ingName)
+ // Opening: live inventory (includes purchases during the day)
+ // Closing: same-day snapshot if saved, else live qty
  const snapClosing = closingStockMap.get(displayName) || closingStockMap.get(ingName)
  const liveQty = round2(inv?.qty || 0)
  const closingQty = snapClosing != null ? round2(snapClosing) : liveQty
- const openingQty = snapOpening != null ? round2(snapOpening) : round2(closingQty + amt)
+ const openingQty = liveQty
  rows.push({ name: displayName, consumed: round2(amt), openingQty, closingQty, unit, price: round2(inv?.price || 0), consumedCost: round2(Number(amt || 0) * Number(inv?.price || 0)) })
  })
  // Include ingredients that had no consumption to help reconciliation
@@ -159,16 +171,15 @@ export default function DailyStockView({ embedded = false } = {}) {
  const matched = consumedNames.has(inv.name) || consumption.has(inv.name)
  if (!matched) {
  const liveQty = round2(inv.qty || 0)
- const snapOpening = openingStockMap.get(inv.name)
  const snapClosing = closingStockMap.get(inv.name)
  const closingQty = snapClosing != null ? round2(snapClosing) : liveQty
- const openingQty = snapOpening != null ? round2(snapOpening) : closingQty
+ const openingQty = liveQty
  rows.push({ name: inv.name, consumed: 0, openingQty, closingQty, unit: inv.unit || '', price: round2(inv.price || 0), consumedCost: 0 })
  }
  })
  rows.sort((a,b) => String(a.name).localeCompare(String(b.name)))
  return rows
- }, [consumption, ingByName, findIng, ingredients, openingStockMap, closingStockMap])
+ }, [consumption, ingByName, findIng, ingredients, closingStockMap])
 
  const totalItems = itemRows.reduce((a,b)=>a + Number(b.qty||0), 0)
  // Pagination state
@@ -209,14 +220,12 @@ export default function DailyStockView({ embedded = false } = {}) {
  } catch {}
  // Snapshots
  try {
-   const [closingRes, openingRes, physRes] = await Promise.all([
+   const [closingRes, physRes] = await Promise.all([
      fetch(`${API}/api/inventory-snapshots?date=${encodeURIComponent(toDate)}`, { headers, cache: 'no-store' }),
-     fetch(`${API}/api/inventory-snapshots/opening?date=${encodeURIComponent(fromDate)}`, { headers, cache: 'no-store' }),
      fetch(`${API}/api/inventory-snapshots/physical?date=${encodeURIComponent(toDate)}`, { headers, cache: 'no-store' }),
    ])
    if (closingRes.ok) setClosingSnapshot(await closingRes.json())
-   if (openingRes.ok) setOpeningSnapshot(await openingRes.json())
-   if (physRes.ok) { const p = await physRes.json().catch(() => null); setPhysicalMap(p?.counts || {}) }
+   if (physRes.ok) { const p = await physRes.json().catch(() => null); setPhysicalMap(normalizePhysicalCounts(p?.counts || {})) }
  } catch {}
  } catch {}
  }
@@ -290,8 +299,7 @@ export default function DailyStockView({ embedded = false } = {}) {
  const snapClosing = closingStockMap.get(displayName) || closingStockMap.get(ingName)
  const liveQty = round2(inv?.qty || 0)
  const closingQty = snapClosing != null ? round2(snapClosing) : liveQty
- const snapOpening = openingStockMap.get(displayName) || openingStockMap.get(ingName)
- const openingQty = snapOpening != null ? round2(snapOpening) : round2(closingQty + amt)
+ const openingQty = liveQty
  rows.push({ name: displayName, consumed: round2(amt), openingQty, closingQty, unit, price: round2(inv?.price || 0), consumedCost: round2(Number(amt || 0) * Number(inv?.price || 0)) })
  })
  rows.sort((a,b)=> String(a.name).localeCompare(String(b.name)))
@@ -300,7 +308,7 @@ export default function DailyStockView({ embedded = false } = {}) {
    String(r.name || '').toLowerCase().includes(invQ) ||
    String(r.unit || '').toLowerCase().includes(invQ)
  )
- }, [applyFilterToConsumption, itemFilter, invSearch, consumptionRows, sales, menuById, modsConfig, ingByName, findIng, openingStockMap, closingStockMap])
+ }, [applyFilterToConsumption, itemFilter, invSearch, consumptionRows, sales, menuById, modsConfig, ingByName, findIng, closingStockMap])
 
  const consTotalPages = Math.max(1, Math.ceil(filteredConsumptionRows.length / consPageSize))
  const consStart = (consPage - 1) * consPageSize
@@ -346,16 +354,38 @@ export default function DailyStockView({ embedded = false } = {}) {
  const varStart = (consPage - 1) * consPageSize
  const pagedVariance = (tab === 'variance' ? varianceRows : []).slice(varStart, varStart + consPageSize)
 
+ const requireAllPhysical = state?.settings?.requirePhysicalStockAllItems !== false
+
+ const missingPhysicalItems = useMemo(() => {
+   if (!requireAllPhysical) return []
+   return (ingredients || [])
+     .map(i => String(i.name || '').trim())
+     .filter(Boolean)
+     .filter(name => {
+       const v = physicalMap[name]
+       if (v === '' || v == null) return true
+       return !Number.isFinite(Number(v))
+     })
+ }, [requireAllPhysical, ingredients, physicalMap])
+
  const savePhysical = async () => {
+ if (requireAllPhysical && missingPhysicalItems.length) {
+   const sample = missingPhysicalItems.slice(0, 8).join(', ')
+   toast.error(`Enter physical stock for all items (${missingPhysicalItems.length} missing)${sample ? `: ${sample}` : ''}`)
+   return
+ }
  try {
  setSavingPhysical(true)
  const headers = { 'Content-Type': 'application/json', ...authHeaders }
+ const counts = normalizePhysicalCounts(physicalMap)
  const res = await fetch(`${API}/api/inventory-snapshots/physical`, {
  method: 'PUT',
  headers,
- body: JSON.stringify({ date: toDate, counts: physicalMap })
+ body: JSON.stringify({ date: toDate, counts })
  })
- if (!res.ok) throw new Error('save failed')
+ const errBody = await res.json().catch(() => ({}))
+ if (!res.ok) throw new Error(errBody.error || 'save failed')
+ setPhysicalMap(normalizePhysicalCounts(errBody.counts || counts))
  // Freeze system closing stock for this business date (inventory snapshot)
  try {
    const snapRes = await fetch(`${API}/api/inventory-snapshots`, {
@@ -366,8 +396,8 @@ export default function DailyStockView({ embedded = false } = {}) {
    if (snapRes.ok) setClosingSnapshot(await snapRes.json())
  } catch {}
  toast.success('Physical counts & day stock snapshot saved')
- } catch {
- toast.error('Failed to save physical counts')
+ } catch (e) {
+ toast.error(e.message || 'Failed to save physical counts')
  } finally {
  setSavingPhysical(false)
  }
@@ -496,7 +526,7 @@ export default function DailyStockView({ embedded = false } = {}) {
 <div>
 <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">Inventory</div>
 <h1 className="mt-1 text-2xl font-black text-slate-900 dark:text-white">Daily Stock & Physical Count</h1>
-<p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Opening, consumed, closing, and physical stock variance for the selected day</p>
+<p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Current inventory, consumed, closing, and physical stock variance for the selected day</p>
 </div>
 <span className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700">{fromDate === toDate ? fromDate : `${fromDate} → ${toDate}`}</span>
 </div>
@@ -547,7 +577,7 @@ export default function DailyStockView({ embedded = false } = {}) {
 </div>
 <div className="overflow-x-auto border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm bg-white dark:bg-gray-900"><table className="min-w-full text-sm"><thead><tr className="bg-gradient-to-r from-violet-50 to-purple-50 dark:from-gray-800 dark:to-gray-900 border-b-2 border-violet-100 dark:border-gray-700"><th className="text-left px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Ingredient</th><th className="text-left px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Unit</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-rose-600 dark:text-rose-400">Consumed</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Opening</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Closing</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Price</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-amber-600 dark:text-amber-400">Cost</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-sky-600 dark:text-sky-400">Physical</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Variance</th></tr></thead><tbody className="divide-y divide-gray-100 dark:divide-gray-800">
  {pagedConsumption.map((r, idx) => (
- <tr key={`${r.name}-${idx}`} className="odd:bg-white even:bg-gray-50/60 dark:odd:bg-gray-900 dark:even:bg-gray-800/40 hover:bg-violet-50/60 dark:hover:bg-violet-900/20 transition-colors"><td className="px-4 py-2.5 font-medium text-gray-900 dark:text-gray-100">{r.name}</td><td className="px-4 py-2.5">{r.unit ? <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">{r.unit}</span> : <span className="text-gray-300 dark:text-gray-600">-</span>}</td><td className="px-4 py-2.5 text-right font-semibold text-rose-600 dark:text-rose-400">{disp2(r.consumed)}</td><td className="px-4 py-2.5 text-right text-gray-700 dark:text-gray-300">{disp2(r.openingQty)}</td><td className="px-4 py-2.5 text-right font-semibold text-gray-900 dark:text-gray-100">{disp2(r.closingQty)}</td><td className="px-4 py-2.5 text-right text-gray-600 dark:text-gray-400">{disp2(r.price || 0)}</td><td className="px-4 py-2.5 text-right font-semibold text-amber-600 dark:text-amber-400">{disp2(r.consumedCost || 0)}</td><td className="px-4 py-2.5 text-right"><input type="number" step="any" inputMode="decimal" value={physicalMap[r.name] ?? ''} onChange={e=>setPhysicalMap(prev=>({ ...prev, [r.name]: e.target.value }))} placeholder="-" className="w-24 px-2 py-1 border border-sky-300 dark:border-sky-700 rounded-lg bg-white dark:bg-gray-800 text-right text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-sky-400 outline-none" /></td><td className="px-4 py-2.5 text-right">{varianceOf(r) === null ? <span className="text-gray-300 dark:text-gray-600">-</span> : <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${varianceOf(r) < 0 ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}`}>{varianceOf(r) > 0 ? '+' : ''}{disp2(varianceOf(r))}</span>}</td></tr>
+ <tr key={`${r.name}-${idx}`} className="odd:bg-white even:bg-gray-50/60 dark:odd:bg-gray-900 dark:even:bg-gray-800/40 hover:bg-violet-50/60 dark:hover:bg-violet-900/20 transition-colors"><td className="px-4 py-2.5 font-medium text-gray-900 dark:text-gray-100">{r.name}</td><td className="px-4 py-2.5">{r.unit ? <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">{r.unit}</span> : <span className="text-gray-300 dark:text-gray-600">-</span>}</td><td className="px-4 py-2.5 text-right font-semibold text-rose-600 dark:text-rose-400">{disp2(r.consumed)}</td><td className="px-4 py-2.5 text-right text-gray-700 dark:text-gray-300">{disp2(r.openingQty)}</td><td className="px-4 py-2.5 text-right font-semibold text-gray-900 dark:text-gray-100">{disp2(r.closingQty)}</td><td className="px-4 py-2.5 text-right text-gray-600 dark:text-gray-400">{disp2(r.price || 0)}</td><td className="px-4 py-2.5 text-right font-semibold text-amber-600 dark:text-amber-400">{disp2(r.consumedCost || 0)}</td><td className="px-4 py-2.5 text-right"><input type="number" step="0.01" inputMode="decimal" value={physicalInputValue(physicalMap[r.name])} onChange={e=>setPhysicalMap(prev=>({ ...prev, [r.name]: e.target.value }))} onBlur={e=>{ const raw=e.target.value; if(raw===''||raw==null) return; const n=Number(raw); if(Number.isFinite(n)) setPhysicalMap(prev=>({ ...prev, [r.name]: disp2(n) })) }} placeholder="-" className="w-24 px-2 py-1 border border-sky-300 dark:border-sky-700 rounded-lg bg-white dark:bg-gray-800 text-right text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-sky-400 outline-none" /></td><td className="px-4 py-2.5 text-right">{varianceOf(r) === null ? <span className="text-gray-300 dark:text-gray-600">-</span> : <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${varianceOf(r) < 0 ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}`}>{varianceOf(r) > 0 ? '+' : ''}{disp2(varianceOf(r))}</span>}</td></tr>
  ))}
  {pagedConsumption.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-sm text-gray-400 dark:text-gray-500">No consumption data for this period</td></tr>}
  </tbody></table></div>
@@ -556,10 +586,17 @@ export default function DailyStockView({ embedded = false } = {}) {
 <span className="px-3 py-1.5 rounded-lg bg-white/70 dark:bg-gray-900/60 border border-amber-200 dark:border-amber-800 font-medium text-gray-700 dark:text-gray-200">Total Consumed Cost: <b className="text-amber-700 dark:text-amber-300">PKR {Math.round(totalConsumedCost).toLocaleString()}</b></span>
 <span className="px-3 py-1.5 rounded-lg bg-white/70 dark:bg-gray-900/60 border border-emerald-200 dark:border-emerald-800 font-medium text-gray-700 dark:text-gray-200">Sales Revenue: <b className="text-emerald-700 dark:text-emerald-300">PKR {Math.round(salesRevenue).toLocaleString()}</b></span>
 </div>
-<button onClick={savePhysical} disabled={savingPhysical} className="px-4 py-2 rounded-lg bg-gradient-to-br from-indigo-500 to-indigo-600 text-white text-sm font-semibold shadow-md hover:shadow-lg transition-all hover:scale-105 active:scale-95 disabled:opacity-60">{savingPhysical ? 'Saving...' : 'Save Physical Counts'}</button>
+<button onClick={savePhysical} disabled={savingPhysical || (requireAllPhysical && missingPhysicalItems.length > 0)} className="px-4 py-2 rounded-lg bg-gradient-to-br from-indigo-500 to-indigo-600 text-white text-sm font-semibold shadow-md hover:shadow-lg transition-all hover:scale-105 active:scale-95 disabled:opacity-60">{savingPhysical ? 'Saving...' : 'Save Physical Counts'}</button>
 </div>
+{requireAllPhysical && (
+  <div className={`text-xs px-3 py-2 rounded-lg border ${missingPhysicalItems.length ? 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-900/20 dark:border-amber-800 dark:text-amber-200' : 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-900/20 dark:border-emerald-800 dark:text-emerald-200'}`}>
+    {missingPhysicalItems.length
+      ? `Physical count required for all inventory items — ${missingPhysicalItems.length} remaining`
+      : 'All inventory items have a physical count — ready to save'}
+  </div>
+)}
 <p className="text-xs text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800 p-2.5 rounded-lg border border-gray-200 dark:border-gray-700">
- Note: Opening = prior-day snapshot (or Closing + Consumed). Closing = saved day snapshot after you Save Physical Counts, otherwise live inventory. Consumed = recipe usage from sales. Variance = Physical − Closing (red = shortage). Save before day close to keep the daily record.
+ Note: Opening = current live inventory (includes purchases added during the day). Closing = saved day snapshot after you Save Physical Counts, otherwise live inventory. Consumed = recipe usage from sales. Variance = Physical − Closing (red = shortage). Save before day close to keep the daily record.
  </p></section>
 )}
 {tab === 'variance' && (
@@ -584,7 +621,7 @@ export default function DailyStockView({ embedded = false } = {}) {
  <td className="px-4 py-2.5 text-right font-semibold text-rose-600 dark:text-rose-400">{disp2(r.consumed)}</td>
  <td className="px-4 py-2.5 text-right text-gray-700 dark:text-gray-300">{disp2(r.openingQty)}</td>
  <td className="px-4 py-2.5 text-right font-semibold text-gray-900 dark:text-gray-100">{disp2(r.closingQty)}</td>
- <td className="px-4 py-2.5 text-right"><input type="number" step="any" inputMode="decimal" value={physicalMap[r.name] ?? ''} onChange={e=>{ setPhysicalMap(prev=>({ ...prev, [r.name]: e.target.value })); setConsPage(1) }} placeholder="-" className="w-24 px-2 py-1 border border-sky-300 dark:border-sky-700 rounded-lg bg-white dark:bg-gray-800 text-right text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-sky-400 outline-none" /></td>
+ <td className="px-4 py-2.5 text-right"><input type="number" step="0.01" inputMode="decimal" value={physicalInputValue(physicalMap[r.name])} onChange={e=>{ setPhysicalMap(prev=>({ ...prev, [r.name]: e.target.value })); setConsPage(1) }} onBlur={e=>{ const raw=e.target.value; if(raw===''||raw==null) return; const n=Number(raw); if(Number.isFinite(n)) setPhysicalMap(prev=>({ ...prev, [r.name]: disp2(n) })); setConsPage(1) }} placeholder="-" className="w-24 px-2 py-1 border border-sky-300 dark:border-sky-700 rounded-lg bg-white dark:bg-gray-800 text-right text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-sky-400 outline-none" /></td>
  <td className="px-4 py-2.5 text-right"><span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${Number(r.variance) < 0 ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}`}>{Number(r.variance) > 0 ? '+' : ''}{disp2(r.variance)}</span></td>
  </tr>
  ))}
@@ -601,7 +638,7 @@ export default function DailyStockView({ embedded = false } = {}) {
 )}
 <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-gradient-to-r from-rose-50 to-orange-50 dark:from-rose-900/20 dark:to-orange-900/20 border border-rose-200 dark:border-rose-800 rounded-xl shadow-sm">
 <span className="text-sm text-gray-700 dark:text-gray-200">Variance = Physical − Closing (red = shortage, green = over)</span>
-<button onClick={savePhysical} disabled={savingPhysical} className="px-4 py-2 rounded-lg bg-gradient-to-br from-indigo-500 to-indigo-600 text-white text-sm font-semibold shadow-md hover:shadow-lg transition-all disabled:opacity-60">{savingPhysical ? 'Saving...' : 'Save Physical Counts'}</button>
+<button onClick={savePhysical} disabled={savingPhysical || (requireAllPhysical && missingPhysicalItems.length > 0)} className="px-4 py-2 rounded-lg bg-gradient-to-br from-indigo-500 to-indigo-600 text-white text-sm font-semibold shadow-md hover:shadow-lg transition-all disabled:opacity-60">{savingPhysical ? 'Saving...' : 'Save Physical Counts'}</button>
 </div>
 </section>
 )}

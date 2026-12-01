@@ -71,6 +71,32 @@ router.put('/physical', requireRole('Admin', 'Manager', 'Staff'), async (req, re
     const date = String(req.body?.date || '')
     if (!date) return res.status(400).json({ error: 'date is required' })
     const counts = normalizeCounts(req.body?.counts)
+
+    // Optional restriction: every inventory item must have a physical count
+    try {
+      const { getSettingsLean } = await import('../utils/settingsScope.js')
+      const { resolveBranchId, mergeBranchFilter } = await import('../utils/branchScope.js')
+      const branchId = String(resolveBranchId(req, { required: false }) || '')
+      const settings = await getSettingsLean(branchId)
+      if (settings?.requirePhysicalStockAllItems !== false) {
+        let filter = {}
+        try { filter = mergeBranchFilter(req, filter) } catch { /* ignore */ }
+        const ings = await Ingredient.find(filter, { name: 1 }).lean()
+        const missing = (ings || [])
+          .map(i => String(i.name || '').trim())
+          .filter(Boolean)
+          .filter(name => !Object.prototype.hasOwnProperty.call(counts, name))
+        if (missing.length) {
+          return res.status(400).json({
+            error: `Enter physical stock for all inventory items (${missing.length} missing)`,
+            code: 'PHYSICAL_STOCK_INCOMPLETE',
+            missing: missing.slice(0, 40),
+            missingCount: missing.length,
+          })
+        }
+      }
+    } catch { /* don't block save if settings lookup fails unexpectedly */ }
+
     const doc = await PhysicalCount.findOneAndUpdate(
       { date },
       { $set: { counts } },
