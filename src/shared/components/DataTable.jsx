@@ -112,7 +112,11 @@ export default function DataTable({
  key={col.key || col.label}
  className={`px-3 py-2 whitespace-nowrap ${col.tdClassName || col.className || ''} ${col.hideBelow === 'sm' ? 'hidden sm:table-cell' : col.hideBelow === 'md' ? 'hidden md:table-cell' : col.hideBelow === 'lg' ? 'hidden lg:table-cell' : ''}`}
  >
- {col.render ? col.render(row, idx) : row[col.key]}
+ {col.render
+   ? col.render(row, idx)
+   : (typeof row[col.key] === 'number' && Number.isFinite(row[col.key])
+     ? Number(row[col.key]).toLocaleString()
+     : row[col.key])}
  </td>
  ))}
  </tr>

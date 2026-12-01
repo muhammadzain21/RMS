@@ -334,7 +334,7 @@ export default function WarehouseStock() {
               const qty = Number(r.qty) || 0
               const thr = Number(r.lowStock) || 0
               const cls = qty === 0 ? 'text-rose-600' : (thr > 0 && qty <= thr) || qty <= 5 ? 'text-amber-600' : 'text-emerald-600'
-              return <span className={`tabular-nums font-semibold ${cls}`}>{qty}</span>
+              return <span className={`tabular-nums font-semibold ${cls}`}>{Number(qty).toLocaleString()}</span>
             },
           },
           {

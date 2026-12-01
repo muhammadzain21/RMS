@@ -6,6 +6,7 @@ import { useBusinessDateFilter } from '@/hooks/useBusinessDateFilter.js'
 import { toast } from 'react-hot-toast'
 import DatePicker from '@shared/components/DatePicker.jsx'
 import { previewHtmlReport, downloadHtmlReport, wrapReportDoc, reportSummary, reportSec, reportTable } from '@shared/utils/reportDoc.js'
+import { round2, disp2 } from '@shared/utils/numberFormat.js'
 
 export default function DailyStockView({ embedded = false } = {}) {
  const { state, businessDate, dispatch } = useData()
@@ -147,22 +148,22 @@ export default function DailyStockView({ embedded = false } = {}) {
  // Opening: prior-day snapshot; Closing: same-day snapshot if saved, else live qty
  const snapOpening = openingStockMap.get(displayName) || openingStockMap.get(ingName)
  const snapClosing = closingStockMap.get(displayName) || closingStockMap.get(ingName)
- const liveQty = Number(inv?.qty || 0)
- const closingQty = snapClosing != null ? Number(snapClosing) : liveQty
- const openingQty = snapOpening != null ? Number(snapOpening) : Number((closingQty + amt).toFixed(3))
- rows.push({ name: displayName, consumed: Number(amt.toFixed(3)), openingQty, closingQty, unit, price: Number(inv?.price || 0), consumedCost: Number((Number(amt || 0) * Number(inv?.price || 0)).toFixed(2)) })
+ const liveQty = round2(inv?.qty || 0)
+ const closingQty = snapClosing != null ? round2(snapClosing) : liveQty
+ const openingQty = snapOpening != null ? round2(snapOpening) : round2(closingQty + amt)
+ rows.push({ name: displayName, consumed: round2(amt), openingQty, closingQty, unit, price: round2(inv?.price || 0), consumedCost: round2(Number(amt || 0) * Number(inv?.price || 0)) })
  })
  // Include ingredients that had no consumption to help reconciliation
  const consumedNames = new Set(consumption.keys())
  ingredients.forEach(inv => {
  const matched = consumedNames.has(inv.name) || consumption.has(inv.name)
  if (!matched) {
- const liveQty = Number(inv.qty || 0)
+ const liveQty = round2(inv.qty || 0)
  const snapOpening = openingStockMap.get(inv.name)
  const snapClosing = closingStockMap.get(inv.name)
- const closingQty = snapClosing != null ? Number(snapClosing) : liveQty
- const openingQty = snapOpening != null ? Number(snapOpening) : closingQty
- rows.push({ name: inv.name, consumed: 0, openingQty, closingQty, unit: inv.unit || '', price: Number(inv.price || 0), consumedCost: 0 })
+ const closingQty = snapClosing != null ? round2(snapClosing) : liveQty
+ const openingQty = snapOpening != null ? round2(snapOpening) : closingQty
+ rows.push({ name: inv.name, consumed: 0, openingQty, closingQty, unit: inv.unit || '', price: round2(inv.price || 0), consumedCost: 0 })
  }
  })
  rows.sort((a,b) => String(a.name).localeCompare(String(b.name)))
@@ -287,11 +288,11 @@ export default function DailyStockView({ embedded = false } = {}) {
  const displayName = inv?.name || ingName
  const unit = inv?.unit || ''
  const snapClosing = closingStockMap.get(displayName) || closingStockMap.get(ingName)
- const liveQty = Number(inv?.qty || 0)
- const closingQty = snapClosing != null ? Number(snapClosing) : liveQty
+ const liveQty = round2(inv?.qty || 0)
+ const closingQty = snapClosing != null ? round2(snapClosing) : liveQty
  const snapOpening = openingStockMap.get(displayName) || openingStockMap.get(ingName)
- const openingQty = snapOpening != null ? Number(snapOpening) : Number((closingQty + amt).toFixed(3))
- rows.push({ name: displayName, consumed: Number(amt.toFixed(3)), openingQty, closingQty, unit, price: Number(inv?.price || 0), consumedCost: Number((Number(amt || 0) * Number(inv?.price || 0)).toFixed(2)) })
+ const openingQty = snapOpening != null ? round2(snapOpening) : round2(closingQty + amt)
+ rows.push({ name: displayName, consumed: round2(amt), openingQty, closingQty, unit, price: round2(inv?.price || 0), consumedCost: round2(Number(amt || 0) * Number(inv?.price || 0)) })
  })
  rows.sort((a,b)=> String(a.name).localeCompare(String(b.name)))
  if (!invQ) return rows
@@ -321,7 +322,7 @@ export default function DailyStockView({ embedded = false } = {}) {
  const varianceOf = (r) => {
  const p = physicalMap[r.name]
  if (p === undefined || p === '') return null
- return Number((Number(p) - Number(r.closingQty || 0)).toFixed(3))
+ return round2(Number(p) - Number(r.closingQty || 0))
  }
 
  // Only rows with an entered physical count and a non-zero variance
@@ -386,7 +387,7 @@ export default function DailyStockView({ embedded = false } = {}) {
  reportTable({
  headers: ['Name', 'Category', { t: 'Qty', align: 'r' }],
  numbered: true,
- rows: filteredItemRows.map(r => [r.name, r.category || '-', { v: r.qty, align: 'r' }]),
+ rows: filteredItemRows.map(r => [r.name, r.category || '-', { v: disp2(r.qty), align: 'r' }]),
  emptyText: 'No items sold',
  }) +
  reportSec(`Ingredient Consumption vs Inventory (${filteredConsumptionRows.length})`) +
@@ -398,13 +399,13 @@ export default function DailyStockView({ embedded = false } = {}) {
  const p = physicalMap[r.name]
  return [
  r.name, r.unit || '',
- { v: r.consumed, align: 'r' },
- { v: r.openingQty, align: 'r' },
- { v: r.closingQty, align: 'r' },
- { v: Number(r.price || 0).toLocaleString(), align: 'r' },
- { v: Number(r.consumedCost || 0).toLocaleString(), align: 'r' },
- { v: p === undefined || p === '' ? '' : p, align: 'r' },
- { v: v === null ? '' : (v > 0 ? '+' : '') + v, align: 'r', cls: v === null ? '' : v < 0 ? 'neg' : 'pos' },
+ { v: disp2(r.consumed), align: 'r' },
+ { v: disp2(r.openingQty), align: 'r' },
+ { v: disp2(r.closingQty), align: 'r' },
+ { v: disp2(r.price || 0), align: 'r' },
+ { v: disp2(r.consumedCost || 0), align: 'r' },
+ { v: p === undefined || p === '' ? '' : disp2(p), align: 'r' },
+ { v: v === null ? '' : `${v > 0 ? '+' : ''}${disp2(v)}`, align: 'r', cls: v === null ? '' : v < 0 ? 'neg' : 'pos' },
  ]
  }),
  emptyText: 'No consumption',
@@ -525,13 +526,13 @@ export default function DailyStockView({ embedded = false } = {}) {
 <div className="flex items-center gap-2 px-1">
 <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-indigo-500 to-violet-500"></span>
 <h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100">Items Sold</h2>
-<span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-semibold">{filteredItemRows.length} items · {filteredItemRows.reduce((a,r)=>a+Number(r.qty||0),0)} qty</span>
+<span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-semibold">{filteredItemRows.length} items · {disp2(filteredItemRows.reduce((a,r)=>a+Number(r.qty||0),0))} qty</span>
 </div>
 <div className="overflow-x-auto border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm bg-white dark:bg-gray-900"><table className="min-w-full text-sm"><thead><tr className="bg-gradient-to-r from-indigo-50 to-violet-50 dark:from-gray-800 dark:to-gray-900 border-b-2 border-indigo-100 dark:border-gray-700"><th className="text-left px-4 py-3 font-bold text-xs uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Name</th><th className="text-left px-4 py-3 font-bold text-xs uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Category</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Qty</th></tr></thead><tbody className="divide-y divide-gray-100 dark:divide-gray-800">
  {pagedItems.map((r, idx) => (
  <tr key={r.id || `item-${idx}`} className="odd:bg-white even:bg-gray-50/60 dark:odd:bg-gray-900 dark:even:bg-gray-800/40 hover:bg-indigo-50/60 dark:hover:bg-indigo-900/20 transition-colors"><td className="px-4 py-2.5 font-medium text-gray-900 dark:text-gray-100">{r.name}</td><td className="px-4 py-2.5"><span className="px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-200">
  {r.category || '-'}
- </span></td><td className="px-4 py-2.5 text-right"><span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">{r.qty}</span></td></tr>
+ </span></td><td className="px-4 py-2.5 text-right"><span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">{disp2(r.qty)}</span></td></tr>
  ))}
  {pagedItems.length === 0 && <tr><td colSpan={3} className="px-4 py-8 text-center text-sm text-gray-400 dark:text-gray-500">No items sold in this period</td></tr>}
  </tbody></table></div></section>
@@ -546,7 +547,7 @@ export default function DailyStockView({ embedded = false } = {}) {
 </div>
 <div className="overflow-x-auto border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm bg-white dark:bg-gray-900"><table className="min-w-full text-sm"><thead><tr className="bg-gradient-to-r from-violet-50 to-purple-50 dark:from-gray-800 dark:to-gray-900 border-b-2 border-violet-100 dark:border-gray-700"><th className="text-left px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Ingredient</th><th className="text-left px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Unit</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-rose-600 dark:text-rose-400">Consumed</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Opening</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Closing</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Price</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-amber-600 dark:text-amber-400">Cost</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-sky-600 dark:text-sky-400">Physical</th><th className="text-right px-4 py-3 font-bold text-xs uppercase tracking-wider text-violet-700 dark:text-violet-300">Variance</th></tr></thead><tbody className="divide-y divide-gray-100 dark:divide-gray-800">
  {pagedConsumption.map((r, idx) => (
- <tr key={`${r.name}-${idx}`} className="odd:bg-white even:bg-gray-50/60 dark:odd:bg-gray-900 dark:even:bg-gray-800/40 hover:bg-violet-50/60 dark:hover:bg-violet-900/20 transition-colors"><td className="px-4 py-2.5 font-medium text-gray-900 dark:text-gray-100">{r.name}</td><td className="px-4 py-2.5">{r.unit ? <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">{r.unit}</span> : <span className="text-gray-300 dark:text-gray-600">-</span>}</td><td className="px-4 py-2.5 text-right font-semibold text-rose-600 dark:text-rose-400">{r.consumed}</td><td className="px-4 py-2.5 text-right text-gray-700 dark:text-gray-300">{r.openingQty}</td><td className="px-4 py-2.5 text-right font-semibold text-gray-900 dark:text-gray-100">{r.closingQty}</td><td className="px-4 py-2.5 text-right text-gray-600 dark:text-gray-400">{Number(r.price || 0).toLocaleString()}</td><td className="px-4 py-2.5 text-right font-semibold text-amber-600 dark:text-amber-400">{Number(r.consumedCost || 0).toLocaleString()}</td><td className="px-4 py-2.5 text-right"><input type="number" step="any" inputMode="decimal" value={physicalMap[r.name] ?? ''} onChange={e=>setPhysicalMap(prev=>({ ...prev, [r.name]: e.target.value }))} placeholder="-" className="w-24 px-2 py-1 border border-sky-300 dark:border-sky-700 rounded-lg bg-white dark:bg-gray-800 text-right text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-sky-400 outline-none" /></td><td className="px-4 py-2.5 text-right">{varianceOf(r) === null ? <span className="text-gray-300 dark:text-gray-600">-</span> : <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${varianceOf(r) < 0 ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}`}>{varianceOf(r) > 0 ? '+' : ''}{varianceOf(r)}</span>}</td></tr>
+ <tr key={`${r.name}-${idx}`} className="odd:bg-white even:bg-gray-50/60 dark:odd:bg-gray-900 dark:even:bg-gray-800/40 hover:bg-violet-50/60 dark:hover:bg-violet-900/20 transition-colors"><td className="px-4 py-2.5 font-medium text-gray-900 dark:text-gray-100">{r.name}</td><td className="px-4 py-2.5">{r.unit ? <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">{r.unit}</span> : <span className="text-gray-300 dark:text-gray-600">-</span>}</td><td className="px-4 py-2.5 text-right font-semibold text-rose-600 dark:text-rose-400">{disp2(r.consumed)}</td><td className="px-4 py-2.5 text-right text-gray-700 dark:text-gray-300">{disp2(r.openingQty)}</td><td className="px-4 py-2.5 text-right font-semibold text-gray-900 dark:text-gray-100">{disp2(r.closingQty)}</td><td className="px-4 py-2.5 text-right text-gray-600 dark:text-gray-400">{disp2(r.price || 0)}</td><td className="px-4 py-2.5 text-right font-semibold text-amber-600 dark:text-amber-400">{disp2(r.consumedCost || 0)}</td><td className="px-4 py-2.5 text-right"><input type="number" step="any" inputMode="decimal" value={physicalMap[r.name] ?? ''} onChange={e=>setPhysicalMap(prev=>({ ...prev, [r.name]: e.target.value }))} placeholder="-" className="w-24 px-2 py-1 border border-sky-300 dark:border-sky-700 rounded-lg bg-white dark:bg-gray-800 text-right text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-sky-400 outline-none" /></td><td className="px-4 py-2.5 text-right">{varianceOf(r) === null ? <span className="text-gray-300 dark:text-gray-600">-</span> : <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${varianceOf(r) < 0 ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}`}>{varianceOf(r) > 0 ? '+' : ''}{disp2(varianceOf(r))}</span>}</td></tr>
  ))}
  {pagedConsumption.length === 0 && <tr><td colSpan={9} className="px-4 py-8 text-center text-sm text-gray-400 dark:text-gray-500">No consumption data for this period</td></tr>}
  </tbody></table></div>
@@ -580,11 +581,11 @@ export default function DailyStockView({ embedded = false } = {}) {
  <tr key={`var-${r.name}-${idx}`} className="odd:bg-white even:bg-gray-50/60 dark:odd:bg-gray-900 dark:even:bg-gray-800/40 hover:bg-rose-50/60 dark:hover:bg-rose-900/20 transition-colors">
  <td className="px-4 py-2.5 font-medium text-gray-900 dark:text-gray-100">{r.name}</td>
  <td className="px-4 py-2.5">{r.unit ? <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">{r.unit}</span> : <span className="text-gray-300 dark:text-gray-600">-</span>}</td>
- <td className="px-4 py-2.5 text-right font-semibold text-rose-600 dark:text-rose-400">{r.consumed}</td>
- <td className="px-4 py-2.5 text-right text-gray-700 dark:text-gray-300">{r.openingQty}</td>
- <td className="px-4 py-2.5 text-right font-semibold text-gray-900 dark:text-gray-100">{r.closingQty}</td>
+ <td className="px-4 py-2.5 text-right font-semibold text-rose-600 dark:text-rose-400">{disp2(r.consumed)}</td>
+ <td className="px-4 py-2.5 text-right text-gray-700 dark:text-gray-300">{disp2(r.openingQty)}</td>
+ <td className="px-4 py-2.5 text-right font-semibold text-gray-900 dark:text-gray-100">{disp2(r.closingQty)}</td>
  <td className="px-4 py-2.5 text-right"><input type="number" step="any" inputMode="decimal" value={physicalMap[r.name] ?? ''} onChange={e=>{ setPhysicalMap(prev=>({ ...prev, [r.name]: e.target.value })); setConsPage(1) }} placeholder="-" className="w-24 px-2 py-1 border border-sky-300 dark:border-sky-700 rounded-lg bg-white dark:bg-gray-800 text-right text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-sky-400 outline-none" /></td>
- <td className="px-4 py-2.5 text-right"><span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${Number(r.variance) < 0 ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}`}>{Number(r.variance) > 0 ? '+' : ''}{r.variance}</span></td>
+ <td className="px-4 py-2.5 text-right"><span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${Number(r.variance) < 0 ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}`}>{Number(r.variance) > 0 ? '+' : ''}{disp2(r.variance)}</span></td>
  </tr>
  ))}
  {pagedVariance.length === 0 && (

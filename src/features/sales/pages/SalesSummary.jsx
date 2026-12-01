@@ -480,7 +480,7 @@ export default function SalesSummary() {
                   {isItems
                     ? <td className="p-3 text-gray-600 dark:text-gray-400 break-words whitespace-normal">{r.category || '—'}</td>
                     : <td className="p-3 text-right tabular-nums text-gray-700 dark:text-gray-300">{r.items}</td>}
-                  <td className="p-3 text-right font-semibold tabular-nums text-gray-800 dark:text-gray-100">{r.qty}</td>
+                  <td className="p-3 text-right font-semibold tabular-nums text-gray-800 dark:text-gray-100">{Number(r.qty || 0).toLocaleString()}</td>
                   <td className="p-3 text-right font-semibold tabular-nums text-gray-800 dark:text-gray-100">{fmtMoney(r.amount)}</td>
                   <td className="p-3 text-right tabular-nums text-gray-600 dark:text-gray-400">{fmtMoney(r.avgPrice)}</td>
                   <td className="p-3 text-right tabular-nums text-gray-600 dark:text-gray-400">{r.bills}</td>
@@ -506,7 +506,7 @@ export default function SalesSummary() {
               <tr className="border-t-2 border-indigo-200 dark:border-indigo-700 bg-gray-50 dark:bg-gray-900/60 font-bold">
                 <td className="p-3" colSpan={isItems ? 3 : 2}>Total</td>
                 {!isItems && <td className="p-3 text-right tabular-nums">—</td>}
-                <td className="p-3 text-right tabular-nums">{totals.qty}</td>
+                <td className="p-3 text-right tabular-nums">{Number(totals.qty || 0).toLocaleString()}</td>
                 <td className="p-3 text-right tabular-nums">{fmtMoney(totals.amount)}</td>
                 <td className="p-3" colSpan={4} />
               </tr>

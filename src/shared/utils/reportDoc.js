@@ -3,7 +3,16 @@
 // branded letterhead band, meta block, summary/table builders, watermark —
 // then preview via the Electron PDF window (system print dialog in browsers).
 
-export const escDoc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+function docCellString(s) {
+  if (typeof s === 'number' && Number.isFinite(s)) {
+    // Round float noise (2.150000000000002) for print/PDF cells
+    const rounded = Math.round((s + Number.EPSILON) * 100) / 100
+    return Number(rounded).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  }
+  return String(s ?? '')
+}
+
+export const escDoc = (s) => docCellString(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 export function resolveAssetUrl(raw) {
   try {

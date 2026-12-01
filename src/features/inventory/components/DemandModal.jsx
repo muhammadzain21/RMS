@@ -217,7 +217,7 @@ export default function DemandModal({ open, onClose, initial }) {
                                 >
                                   <div className="font-medium text-sm">{ing.name}</div>
                                   <div className="text-xs text-gray-500 dark:text-gray-400">
-                                    Stock: {ing.qty} {ing.unit}
+                                    Stock: {Number(ing.qty || 0).toLocaleString()} {ing.unit}
                                   </div>
                                 </div>
                               ))}

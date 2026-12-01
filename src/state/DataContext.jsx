@@ -142,7 +142,7 @@ function reducer(state, action) {
         const recipe = menuItem.recipe || {}
         Object.entries(recipe).forEach(([ingName, amt]) => {
           const idx = ingredients.findIndex(i => i.name === ingName)
-          if (idx >= 0) ingredients[idx] = { ...ingredients[idx], qty: Math.max(0, Number((ingredients[idx].qty - amt * it.qty).toFixed(3))) }
+          if (idx >= 0) ingredients[idx] = { ...ingredients[idx], qty: Math.max(0, Number((ingredients[idx].qty - amt * it.qty).toFixed(2))) }
         })
         // apply modifier recipe impacts
         const mods = action.payload.settings?.modifiers || state.settings?.modifiers || {}
@@ -153,7 +153,7 @@ function reducer(state, action) {
           if (!cfg || !cfg.recipe) return
           Object.entries(cfg.recipe).forEach(([ingName, amt]) => {
             const idx = ingredients.findIndex(i => i.name === ingName)
-            if (idx >= 0) ingredients[idx] = { ...ingredients[idx], qty: Math.max(0, Number((ingredients[idx].qty - amt * it.qty).toFixed(3))) }
+            if (idx >= 0) ingredients[idx] = { ...ingredients[idx], qty: Math.max(0, Number((ingredients[idx].qty - amt * it.qty).toFixed(2))) }
           })
         })
       })
@@ -200,7 +200,7 @@ function reducer(state, action) {
         const recipe = menuItem.recipe || {}
         Object.entries(recipe).forEach(([ingName, amt]) => {
           const idx = ingredients.findIndex(i => i.name === ingName)
-          if (idx >= 0) ingredients[idx] = { ...ingredients[idx], qty: Number((Number(ingredients[idx].qty) + amt * it.qty).toFixed(3)) }
+          if (idx >= 0) ingredients[idx] = { ...ingredients[idx], qty: Number((Number(ingredients[idx].qty) + amt * it.qty).toFixed(2)) }
         })
       })
       const next = { ...state, ingredients, returns: [ret, ...(state.returns || [])] }
@@ -220,7 +220,7 @@ function reducer(state, action) {
         const recipe = menuItem.recipe || {}
         Object.entries(recipe).forEach(([ingName, amt]) => {
           const idx = ingredients.findIndex(i => i.name === ingName)
-          if (idx >= 0) ingredients[idx] = { ...ingredients[idx], qty: Number((Number(ingredients[idx].qty) + amt * it.qty).toFixed(3)) }
+          if (idx >= 0) ingredients[idx] = { ...ingredients[idx], qty: Number((Number(ingredients[idx].qty) + amt * it.qty).toFixed(2)) }
         })
       })
       const next = { ...state, ingredients, sales: state.sales.filter(s => s.id !== id) }
@@ -240,7 +240,7 @@ function reducer(state, action) {
         const recipe = menuItem.recipe || {}
         Object.entries(recipe).forEach(([ingName, amt]) => {
           const idx = ingredients.findIndex(i => i.name === ingName)
-          if (idx >= 0) ingredients[idx] = { ...ingredients[idx], qty: Math.max(0, Number((ingredients[idx].qty - amt * it.qty).toFixed(3))) }
+          if (idx >= 0) ingredients[idx] = { ...ingredients[idx], qty: Math.max(0, Number((ingredients[idx].qty - amt * it.qty).toFixed(2))) }
         })
       })
       const next = { ...state, ingredients, returns: (state.returns || []).filter(r => r.id !== id) }

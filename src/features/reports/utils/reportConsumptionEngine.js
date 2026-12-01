@@ -104,7 +104,7 @@ export async function runConsumptionReport({ type, from, to, API, token, state }
       for (const [item, ings] of itemRecipe.entries()) {
         for (const [ing, amt] of ings.entries()) {
           const unit = ingredientsByName.get(String(ing).trim().toLowerCase())?.unit || ''
-          rows.push([item, ing, Number(amt.toFixed?.(3) ?? amt), unit])
+          rows.push([item, ing, Number(amt.toFixed?.(2) ?? amt), unit])
         }
       }
       return {
@@ -120,7 +120,7 @@ export async function runConsumptionReport({ type, from, to, API, token, state }
         .map(([ing, amt]) => {
           const unit = ingredientsByName.get(String(ing).trim().toLowerCase())?.unit || ''
           const cost = Number(ingredientsByName.get(String(ing).trim().toLowerCase())?.costPrice ?? 0)
-          return [ing, Number(amt.toFixed?.(3) ?? amt), unit, fmtMoney(cost * amt)]
+          return [ing, Number(amt.toFixed?.(2) ?? amt), unit, fmtMoney(cost * amt)]
         })
       {
         const cost = rows.reduce((a, r) => a + money(String(r[3]).replace(/,/g, '')), 0)
@@ -130,7 +130,7 @@ export async function runConsumptionReport({ type, from, to, API, token, state }
           rows,
           summary: [
             { label: 'Ingredients', amount: String(rows.length) },
-            { label: 'Total Consumed', amount: String(Number(consumed.toFixed(3))) },
+            { label: 'Total Consumed', amount: String(Number(consumed.toFixed(2))) },
             { label: 'Est. Cost', amount: fmtMoney(cost) },
           ],
         }

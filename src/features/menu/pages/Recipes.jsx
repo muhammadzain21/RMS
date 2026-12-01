@@ -556,7 +556,7 @@ export default function Recipes() {
                                           className="w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 dark:hover:bg-slate-700 flex justify-between gap-2"
                                         >
                                           <span>{i.name}</span>
-                                          <span className="text-xs text-slate-500">{i.qty} {i.unit} · {fmtMoney(i.price)}/u</span>
+                                          <span className="text-xs text-slate-500">{Number(i.qty || 0).toLocaleString()} {i.unit} · {fmtMoney(i.price)}/u</span>
                                         </button>
                                       ))}
                                       {!ingMatches.length && <div className="px-3 py-2 text-sm text-slate-500">No inventory matches</div>}
@@ -567,7 +567,7 @@ export default function Recipes() {
                                 <td className="p-3 text-right">
                                   <input
                                     type="number"
-                                    step="0.001"
+                                    step="0.01"
                                     min="0"
                                     value={r.amount}
                                     onChange={e => updateIngRow(bIdx, rIdx, { amount: e.target.value })}

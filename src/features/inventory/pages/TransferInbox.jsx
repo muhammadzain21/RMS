@@ -267,7 +267,7 @@ export default function TransferInbox() {
                         <div key={`${t.id}-line-${i}`} className="text-sm">
                           <span className="font-semibold text-[var(--color-text-primary)]">{line.name}</span>
                           <span className="ml-1.5 tabular-nums text-[var(--color-text-muted)]">
-                            ×{line.qty}{line.unit ? ` ${line.unit}` : ''}
+                            ×{Number(line.qty || 0).toLocaleString()}{line.unit ? ` ${line.unit}` : ''}
                           </span>
                         </div>
                       ))}

@@ -362,7 +362,7 @@ export default function BranchPurchaseModal({
                         <option value="__new__">+ Create new item</option>
                         {inventoryOptions.map(it => (
                           <option key={it.id} value={it.id}>
-                            {it.name}{it.category ? ` · ${it.category}` : ''} · stock {it.qty} {it.unit}
+                            {it.name}{it.category ? ` · ${it.category}` : ''} · stock {Number(it.qty || 0).toLocaleString()} {it.unit}
                           </option>
                         ))}
                       </select>

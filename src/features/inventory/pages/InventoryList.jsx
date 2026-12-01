@@ -66,7 +66,7 @@ export default function InventoryList() {
  const isOut = qty === 0
  return (
  <span className={`font-semibold ${isOut ? 'text-red-600 dark:text-red-400' : isLow ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
- {qty}
+ {Number(qty).toLocaleString()}
  </span>
  )
  }},
