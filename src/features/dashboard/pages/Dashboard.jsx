@@ -1304,6 +1304,7 @@ export default function Dashboard() {
         </div>
       </Panel>
 
+      {/* Sales Summary card hidden for now
       <Panel title="Sales Summary" icon={BarChart3}>
         <div className="space-y-4">
           <div className="table-scroll overflow-x-auto">
@@ -1355,6 +1356,7 @@ export default function Dashboard() {
           </p>
         </div>
       </Panel>
+      */}
 
       <div className="flex flex-col gap-4 min-w-0">
         <Panel title={`Staff Advances · ${selectedDate}`} icon={HandCoins}>
