@@ -299,6 +299,13 @@ export default function SalesHistory() {
  const pages = Math.ceil(rows.length / limit) || 1
  const paginatedRows = rows.slice((page - 1) * limit, page * limit)
 
+ const columnTotals = useMemo(() => ({
+  saleTotal: rows.reduce((a, r) => a + Number(r.saleTotal || 0), 0),
+  deliveryAmt: rows.reduce((a, r) => a + Number(r.deliveryAmt || 0), 0),
+  tipAmount: rows.reduce((a, r) => a + Number(r.tipAmount || 0), 0),
+  netAmount: rows.reduce((a, r) => a + Number(r.netAmount || 0), 0),
+ }), [rows])
+
  // Function to reprint a sale receipt
  const reprintSale = async (sale) => {
  try {
@@ -599,9 +606,22 @@ export default function SalesHistory() {
  }} disabled={closedDates.has(r.date)} className="px-2 py-1 text-xs rounded bg-rose-500 text-white hover:bg-rose-600 disabled:opacity-50">Delete</button></div></td></tr>
  ))}
  {!rows.length && (
- <tr><td colSpan={16} className="p-8 text-center text-gray-500 dark:text-gray-400"><div className="text-4xl mb-2"></div><div>No sales found</div></td></tr>
+ <tr><td colSpan={15} className="p-8 text-center text-gray-500 dark:text-gray-400"><div className="text-4xl mb-2"></div><div>No sales found</div></td></tr>
  )}
- </tbody></table></div>
+ </tbody>
+ {rows.length > 0 && (
+ <tfoot>
+  <tr className="border-t-2 border-indigo-300 dark:border-indigo-700 bg-indigo-50/80 dark:bg-indigo-950/40 font-bold">
+   <td className="p-3 text-gray-800 dark:text-gray-100" colSpan={7}>Total ({rows.length})</td>
+   <td className="p-3 text-gray-900 dark:text-gray-100 whitespace-nowrap">PKR {Number(columnTotals.saleTotal).toLocaleString()}</td>
+   <td className="p-3 text-gray-900 dark:text-gray-100 whitespace-nowrap">PKR {Number(columnTotals.deliveryAmt).toLocaleString()}</td>
+   <td className="p-3 text-gray-900 dark:text-gray-100 whitespace-nowrap">PKR {Number(columnTotals.tipAmount).toLocaleString()}</td>
+   <td className="p-3 text-gray-900 dark:text-gray-100 whitespace-nowrap">PKR {Number(columnTotals.netAmount).toLocaleString()}</td>
+   <td className="p-3" colSpan={4} />
+  </tr>
+ </tfoot>
+ )}
+ </table></div>
 
  {/* Pagination controls */}
  <Pagination page={page} pages={pages} total={rows.length} limit={limit} onLimitChange={n=>{ setLimit(n); setJump(1) }} onPageChange={setPage} />
