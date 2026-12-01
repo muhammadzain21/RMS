@@ -212,6 +212,19 @@ label {
   .page-hero-compact button {
     min-height: 2.25rem;
   }
+  .dash-panel {
+    max-width: 100%;
+  }
+  .dash-panel .dash-tbl {
+    min-width: 28rem;
+  }
+}
+
+@media (max-width: 639px) {
+  .dash-panel .dash-tbl {
+    min-width: 24rem;
+    font-size: 0.8125rem;
+  }
 }
 
 @media (max-width: 767px) {
@@ -702,24 +715,51 @@ html.dark .text-gray-900 {
 .font-black { font-weight: 900 !important; }
 
 /* Page / section headings across the app */
-main h1,
-.ui-page h1 {
+main h1:not(.page-hero-title),
+.ui-page h1:not(.page-hero-title) {
   font-size: 1.65rem !important;
   font-weight: 900 !important;
   color: var(--color-text-primary) !important;
   letter-spacing: -0.02em;
 }
-main h2,
-.ui-page h2 {
+main h2:not(.page-hero-title),
+.ui-page h2:not(.page-hero-title) {
   font-size: 1.35rem !important;
   font-weight: 800 !important;
   color: var(--color-text-primary) !important;
 }
-main h3,
-.ui-page h3 {
+main h3:not(.page-hero-title):not(.dash-panel-title),
+.ui-page h3:not(.page-hero-title):not(.dash-panel-title) {
   font-size: 1.15rem !important;
   font-weight: 800 !important;
   color: var(--color-text-primary) !important;
+}
+
+/* Dashboard card headings — bold, same size */
+main h3.dash-panel-title,
+.dash-panel-title {
+  font-size: 1.05rem !important;
+  font-weight: 700 !important;
+  color: var(--color-text-primary) !important;
+  letter-spacing: -0.01em;
+}
+@media (min-width: 640px) {
+  main h3.dash-panel-title,
+  .dash-panel-title {
+    font-size: 1.125rem !important;
+  }
+}
+
+/* Blue gradient page heroes — title/subtitle stay white (override main h2 black rule) */
+main .page-hero-banner .page-hero-title,
+.ui-page .page-hero-banner .page-hero-title,
+.page-hero-banner .page-hero-title {
+  color: #fff !important;
+}
+main .page-hero-banner .page-hero-subtitle,
+.ui-page .page-hero-banner .page-hero-subtitle,
+.page-hero-banner .page-hero-subtitle {
+  color: rgba(255, 255, 255, 0.95) !important;
 }
 
 /* Dialogs / modals — titles and body text readable */

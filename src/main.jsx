@@ -10,6 +10,10 @@ import { BranchProvider } from '@/state/BranchContext.jsx'
 import { RiderLocationProvider } from '@/state/RiderLocationContext.jsx'
 import ErrorBoundary from '@shared/components/ErrorBoundary.jsx'
 import { setupNativeChrome } from '@/native/statusBar.js'
+import { installTwoDecimalLocale } from '@shared/utils/numberFormat.js'
+
+// Money / amounts everywhere: always show exactly 2 digits after the decimal
+installTwoDecimalLocale()
 
 const isElectron = /Electron/i.test(navigator.userAgent)
 const isCapacitor = typeof window !== 'undefined' && !!(window.Capacitor || /Capacitor/i.test(navigator.userAgent))

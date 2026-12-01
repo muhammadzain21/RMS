@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { BANK_CHANNELS, bankChannelLabel } from '@features/sales/components/BankPaymentDialog.jsx'
+import { fmtNum as fmt } from '@shared/utils/numberFormat.js'
 
 const QUICK = [10, 20, 50, 100]
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0']
@@ -8,10 +9,6 @@ function itemLabel(it) {
   const size = String(it?.mods?.size || it?.size || '').trim().toUpperCase()
   const base = it?.name || it?.custom?.name || it?.itemName || 'Item'
   return size ? `${base} (${size})` : base
-}
-
-function fmt(n) {
-  return Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })
 }
 
 function methodLabel(p) {

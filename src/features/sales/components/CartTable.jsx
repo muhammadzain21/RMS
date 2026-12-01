@@ -102,7 +102,7 @@ export default function CartTable({
                       >+</button>
                     </div>
                     <div className="col-span-6 md:col-span-3 px-2 py-2 text-right font-bold text-sm">
-                      {price > 0 ? price.toFixed(0) : '—'}
+                      {price > 0 ? price.toFixed(2) : '—'}
                     </div>
                     <div className="col-span-12 md:col-span-1 px-2 py-2 text-right md:text-center">
                       <button

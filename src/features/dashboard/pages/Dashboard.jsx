@@ -22,6 +22,8 @@ import {
   ArrowLeftRight,
   ArrowDownCircle,
   ArrowUpCircle,
+  Banknote,
+  ClipboardList,
 } from 'lucide-react'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts'
 import { useAuth } from '@/state/AuthContext.jsx'
@@ -32,6 +34,7 @@ import PageHero from '@shared/components/UiPageHero.jsx'
 import { createLineTotal } from '@features/sales/utils/cartUtils.js'
 import { formatTime12, recordDateTime } from '@shared/utils/dateUtils.js'
 import { wrapReportDoc, reportSummary, reportSec, reportTable, previewHtmlReport, downloadHtmlReport } from '@shared/utils/reportDoc.js'
+import { fmtNum as fmt, fmtMoney } from '@shared/utils/numberFormat.js'
 
 const PIE_COLORS = ['#3b82f6', '#6366f1', '#0ea5e9', '#10b981', '#f59e0b']
 
@@ -54,14 +57,6 @@ const ORDER_STATUS_LABEL = {
 
 function num(v) {
   return Number(v || 0)
-}
-
-function fmt(n) {
-  return num(n).toLocaleString(undefined, { maximumFractionDigits: 2 })
-}
-
-function fmtMoney(n) {
-  return `PKR ${fmt(n)}`
 }
 
 function customerKey(s) {
@@ -134,14 +129,14 @@ function paymentBucket(s) {
 
 function StatCard({ title, value, icon: Icon, iconColor = 'bg-blue-500' }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
-      <div className="flex items-center justify-between">
-        <div className="space-y-1.5 min-w-0">
-          <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-body)]">{title}</span>
-          <div className="text-2xl font-bold tracking-tight text-[var(--color-text-primary)] truncate">{value}</div>
+    <div className="relative overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3.5 sm:p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <div className="space-y-1 min-w-0">
+          <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-[var(--color-text-body)]">{title}</span>
+          <div className="text-lg sm:text-2xl font-bold tracking-tight text-[var(--color-text-primary)] truncate">{value}</div>
         </div>
-        <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl ${iconColor} text-white shadow-md`}>
-          <Icon className="h-6 w-6" />
+        <div className={`grid h-10 w-10 sm:h-12 sm:w-12 shrink-0 place-items-center rounded-xl ${iconColor} text-white shadow-md`}>
+          <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
         </div>
       </div>
       <div className="absolute -bottom-6 -right-6 h-16 w-16 rounded-full bg-slate-50 opacity-50 dark:bg-slate-800" />
@@ -151,12 +146,14 @@ function StatCard({ title, value, icon: Icon, iconColor = 'bg-blue-500' }) {
 
 function Panel({ title, icon: Icon, children, className = '' }) {
   return (
-    <div className={`rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-sm ${className}`}>
-      <div className="mb-4 flex items-center gap-2.5 text-lg font-bold tracking-tight text-[var(--color-text-primary)] sm:text-xl">
-        {Icon ? <Icon className="h-5 w-5 shrink-0 text-blue-500" /> : null}
-        {title}
+    <div className={`dash-panel rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 sm:p-5 shadow-sm overflow-hidden min-w-0 ${className}`}>
+      <div className="mb-3 sm:mb-4 flex items-start sm:items-center gap-2 min-w-0">
+        {Icon ? <Icon className="h-4 w-4 sm:h-5 sm:w-5 shrink-0 text-blue-500 mt-0.5 sm:mt-0" /> : null}
+        <h3 className="dash-panel-title min-w-0 break-words leading-snug tracking-tight text-[var(--color-text-primary)]">
+          {title}
+        </h3>
       </div>
-      {children}
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   )
 }
@@ -281,6 +278,7 @@ export default function Dashboard() {
     let total = 0
     let tipsFromSales = 0
     let deliveryFromSales = 0
+    let discount = 0
     let cashSales = 0
     let cardSales = 0
     let bankSales = 0
@@ -290,6 +288,7 @@ export default function Dashboard() {
       total += num(s.total)
       tipsFromSales += Math.max(0, num(s.tipAmount))
       deliveryFromSales += Math.max(0, num(s.deliveryAmt || s.deliveryCharges))
+      discount += Math.max(0, num(s.billDiscount || s.discount || 0) + num(s.itemsDiscount || 0))
       const isFp = (() => {
         const t = String(s.orderType || '').trim().toLowerCase()
         return t === 'foodpanda' || t === 'food panda' || t === 'drive-thru' || t === 'drivethru'
@@ -354,6 +353,8 @@ export default function Dashboard() {
     // Net = total sales − cash deductions (pay out, cash expense, delivery, tips, staff advances, staff food)
     const netSales = total - payOut - cashExpenses - deliveryCharges - tips - staffAdvances - staffFood
     const grossVsNet = total - netSales
+    // Cash summary net = gross cash sales − discount − delivery − tips
+    const cashNetSales = cashSales - discount - deliveryCharges - tips
     const billSize = transactions ? total / transactions : 0
     return {
       transactions,
@@ -367,11 +368,13 @@ export default function Dashboard() {
       staffAdvances,
       tips,
       deliveryCharges,
+      discount,
       cashExpenses,
       openingCash,
       payIn,
       payOut,
       netSales,
+      cashNetSales,
       grossVsNet,
     }
   }, [daySales, state.expenses, dayExpenses, dayPayInOuts, state.payInOuts, state.cashOpenings, state.daybook, selectedDate, dayStaffAdvances])
@@ -664,7 +667,7 @@ export default function Dashboard() {
         to: selectedDate,
         limit: '200',
       })
-      const [salesRes, recallsRes, heldsRes, attRes, bookingsRes, expensesRes, payIoRes, advancesRes, purchasesRes] = await Promise.all([
+      const [salesRes, recallsRes, heldsRes, attRes, bookingsRes, expensesRes, payIoRes, advancesRes, purchasesRes, dayCloseRes] = await Promise.all([
         fetch(`${API}/api/sales?from=${selectedDate}&to=${selectedDate}`, { headers: authHeaders, cache: 'no-store' }),
         fetch(`${API}/api/recalls`, { headers: authHeaders, cache: 'no-store' }),
         fetch(`${API}/api/helds`, { headers: authHeaders, cache: 'no-store' }),
@@ -674,6 +677,7 @@ export default function Dashboard() {
         fetch(`${API}/api/pay-in-outs?${payIoParams}`, { headers: authHeaders, cache: 'no-store' }),
         fetch(`${API}/api/staff-advances?month=${encodeURIComponent(month)}&type=issue`, { headers: authHeaders, cache: 'no-store' }),
         fetch(`${API}/api/staff-purchases?date=${encodeURIComponent(selectedDate)}`, { headers: authHeaders, cache: 'no-store' }),
+        fetch(`${API}/api/day-closes?from=${selectedDate}&to=${selectedDate}`, { headers: authHeaders, cache: 'no-store' }),
       ])
 
       const patch = {}
@@ -761,13 +765,21 @@ export default function Dashboard() {
         setDayStaffPurchases([])
       }
 
+      if (dayCloseRes.ok) {
+        const data = await dayCloseRes.json()
+        const rows = Array.isArray(data?.rows) ? data.rows : Array.isArray(data) ? data : []
+        const mapped = rows.map(x => ({ ...x, id: x.id || x._id }))
+        const others = (state.dayCloses || []).filter(d => String(d.date) !== String(selectedDate))
+        dispatch({ type: 'HYDRATE', payload: { dayCloses: [...mapped, ...others] } })
+      }
+
       if (!quiet) toast.success('Dashboard refreshed')
     } catch {
       toast.error('Refresh failed')
     } finally {
       setRefreshing(false)
     }
-  }, [API, authHeaders, dispatch, selectedDate, state.sales, state.payInOuts, token])
+  }, [API, authHeaders, dispatch, selectedDate, state.sales, state.payInOuts, state.dayCloses, token])
 
   useEffect(() => {
     setDaySalesOverride(null)
@@ -810,6 +822,7 @@ export default function Dashboard() {
       electricityMeter: meterLabel(meterReadings.electricity, meterReadings.closed),
       customers: customerStats,
       salesSummary,
+      dayClose: dayCloseForDate,
       timeBuckets: timeBuckets.rows,
       paymentRows,
       hrRows,
@@ -824,6 +837,7 @@ export default function Dashboard() {
       pendingCount,
       customerStats,
       salesSummary,
+      dayCloseForDate,
       meterReadings,
       timeBuckets.rows,
       paymentRows,
@@ -836,6 +850,7 @@ export default function Dashboard() {
     const p = exportPayload
     const fileName = `Dashboard-${p.date}.pdf`
     const ss = p.salesSummary
+    const dc = p.dayClose
     const body =
         reportSec('Overview') +
         reportSummary([
@@ -848,10 +863,11 @@ export default function Dashboard() {
           { label: 'New customers', amount: String(p.customers.newCount) },
           { label: 'Customers', amount: String(p.customers.oldCount) },
         ]) +
-        reportSec('Sales') +
+        reportSec('Day summary') +
         reportTable({
-          headers: ['Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'],
+          headers: ['Gross sales', 'Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'],
           rows: [[
+            fmt(ss.total),
             fmt(ss.openingCash),
             fmt(ss.cashSales),
             fmt(ss.cardSales),
@@ -872,32 +888,40 @@ export default function Dashboard() {
             fmt(ss.netSales),
           ]],
         }) +
+        reportSec('Cash summary') +
+        reportTable({
+          headers: ['Opening cash', 'Gross cash sales', 'Discount', 'Delivery charges', 'Tips', 'Net sales'],
+          rows: [[
+            fmt(ss.openingCash),
+            fmt(ss.cashSales),
+            fmt(ss.discount),
+            fmt(ss.deliveryCharges),
+            fmt(ss.tips),
+            fmt(ss.cashNetSales),
+          ]],
+        }) +
+        reportSec('Day closing report') +
+        (dc
+          ? reportTable({
+              headers: ['Cash handover', 'Handover name', 'Counted cash', 'Expected cash', 'Variance', 'Left at counter', 'Closed by', 'Note'],
+              rows: [[
+                fmt(dc.handovers),
+                String(dc.handoverTo || '').trim() || '—',
+                fmt(dc.countedCash),
+                fmt(dc.expectedCash),
+                fmt(dc.variance),
+                fmt(dc.leftAtCounter),
+                String(dc.userName || '').trim() || '—',
+                String(dc.note || '').trim() || '—',
+              ]],
+            })
+          : reportSummary([{ label: 'Status', amount: 'Day not closed' }])) +
         reportSec('Time analysis') +
         reportTable({
           headers: ['Minutes', 'Invoice count'],
           rows: p.timeBuckets.map(r => [r.label, String(r.count)]),
         }) +
         reportSec('Payment analysis') +
-        reportTable({
-          headers: ['Metric', 'Amount'],
-          rows: [
-            ['Gross sales', fmt(ss.total)],
-            ['Opening cash', fmt(ss.openingCash)],
-            ['Cash sales', fmt(ss.cashSales)],
-            ['Card sales', fmt(ss.cardSales)],
-            ['Bank sales', fmt(ss.bankSales)],
-            ['Foodpanda', fmt(ss.foodpandaSales)],
-            ['Staff food', fmt(ss.staffFood)],
-            ['Staff advances', fmt(ss.staffAdvances)],
-            ['Delivery', fmt(ss.deliveryCharges)],
-            ['Tips', fmt(ss.tips)],
-            ['Pay In', fmt(ss.payIn)],
-            ['Pay Out', fmt(ss.payOut)],
-            ['Expense cash', fmt(ss.cashExpenses)],
-            ['Net sales', fmt(ss.netSales)],
-            ['Gross − Net', fmt(ss.grossVsNet)],
-          ],
-        }) +
         reportTable({
           headers: ['Payment type', 'Amount'],
           rows: p.paymentRows.map(r => [r.type, fmt(r.amount)]),
@@ -971,21 +995,38 @@ export default function Dashboard() {
         ['KPI', 'Electricity Meter', p.electricityMeter].map(v => `"${v}"`).join(','),
         ['KPI', 'New Customers', p.customers.newCount].map(v => `"${v}"`).join(','),
         ['KPI', 'Customers', p.customers.oldCount].map(v => `"${v}"`).join(','),
-        ['Sales', 'Gross sales', p.salesSummary.total].map(v => `"${v}"`).join(','),
-        ['Sales', 'Opening cash', p.salesSummary.openingCash].map(v => `"${v}"`).join(','),
-        ['Sales', 'Cash sales', p.salesSummary.cashSales].map(v => `"${v}"`).join(','),
-        ['Sales', 'Card sales', p.salesSummary.cardSales].map(v => `"${v}"`).join(','),
-        ['Sales', 'Bank sales', p.salesSummary.bankSales].map(v => `"${v}"`).join(','),
-        ['Sales', 'Foodpanda', p.salesSummary.foodpandaSales].map(v => `"${v}"`).join(','),
-        ['Sales', 'Staff food', p.salesSummary.staffFood].map(v => `"${v}"`).join(','),
-        ['Sales', 'Staff advances', p.salesSummary.staffAdvances].map(v => `"${v}"`).join(','),
-        ['Sales', 'Delivery', p.salesSummary.deliveryCharges].map(v => `"${v}"`).join(','),
-        ['Sales', 'Tips', p.salesSummary.tips].map(v => `"${v}"`).join(','),
-        ['Sales', 'Pay In', p.salesSummary.payIn].map(v => `"${v}"`).join(','),
-        ['Sales', 'Pay Out', p.salesSummary.payOut].map(v => `"${v}"`).join(','),
-        ['Sales', 'Expense cash', p.salesSummary.cashExpenses].map(v => `"${v}"`).join(','),
-        ['Sales', 'Net sales', p.salesSummary.netSales].map(v => `"${v}"`).join(','),
-        ['Sales', 'Gross − Net', p.salesSummary.grossVsNet].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Gross sales', p.salesSummary.total].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Opening cash', p.salesSummary.openingCash].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Cash sales', p.salesSummary.cashSales].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Card sales', p.salesSummary.cardSales].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Bank sales', p.salesSummary.bankSales].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Foodpanda', p.salesSummary.foodpandaSales].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Staff food', p.salesSummary.staffFood].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Staff advances', p.salesSummary.staffAdvances].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Delivery', p.salesSummary.deliveryCharges].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Tips', p.salesSummary.tips].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Pay In', p.salesSummary.payIn].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Pay Out', p.salesSummary.payOut].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Expense cash', p.salesSummary.cashExpenses].map(v => `"${v}"`).join(','),
+        ['Day Summary', 'Net sales', p.salesSummary.netSales].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Opening cash', p.salesSummary.openingCash].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Gross cash sales', p.salesSummary.cashSales].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Discount', p.salesSummary.discount].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Delivery charges', p.salesSummary.deliveryCharges].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Tips', p.salesSummary.tips].map(v => `"${v}"`).join(','),
+        ['Cash Summary', 'Net sales', p.salesSummary.cashNetSales].map(v => `"${v}"`).join(','),
+        ...(p.dayClose ? [
+          ['Day Closing', 'Cash handover', p.dayClose.handovers].map(v => `"${v}"`).join(','),
+          ['Day Closing', 'Handover name', p.dayClose.handoverTo || ''].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','),
+          ['Day Closing', 'Counted cash', p.dayClose.countedCash].map(v => `"${v}"`).join(','),
+          ['Day Closing', 'Expected cash', p.dayClose.expectedCash].map(v => `"${v}"`).join(','),
+          ['Day Closing', 'Variance', p.dayClose.variance].map(v => `"${v}"`).join(','),
+          ['Day Closing', 'Left at counter', p.dayClose.leftAtCounter].map(v => `"${v}"`).join(','),
+          ['Day Closing', 'Closed by', p.dayClose.userName || ''].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','),
+          ['Day Closing', 'Note', p.dayClose.note || ''].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','),
+        ] : [
+          ['Day Closing', 'Status', 'Not closed'].map(v => `"${v}"`).join(','),
+        ]),
         ...p.paymentRows.map(r => ['Payment', r.type, r.amount].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
         ...p.hrRows.map(r => ['HR', r.designation, r.present].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
         ...(p.hrAttendanceRows || []).map(r => ['Attendance', r.staffName, r.status, r.checkIn || '', r.checkOut || '', r.lateMinutes || 0, r.earlyOutMinutes || 0].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')),
@@ -1018,7 +1059,7 @@ export default function Dashboard() {
   const heroBtnGhost = `${heroBtn} bg-white/15 text-white ring-1 ring-white/30 hover:bg-white/25`
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="space-y-4 sm:space-y-6 pb-10 min-w-0 max-w-full">
       <PageHero
         icon={BarChart3}
         title="Dashboard"
@@ -1095,8 +1136,81 @@ export default function Dashboard() {
         </div>
       )}
 
+      <Panel title="Cash Summary" icon={Banknote}>
+        <div className="space-y-3">
+          <div className="table-scroll overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  {['Opening cash', 'Gross cash sales', 'Discount', 'Delivery charges', 'Tips', 'Net sales'].map(h => (
+                    <th key={h} className="col-center">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="col-center col-num">{fmtMoney(salesSummary.openingCash)}</td>
+                  <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.cashSales)}</td>
+                  <td className="col-center col-num text-amber-700 dark:text-amber-400">{fmtMoney(salesSummary.discount)}</td>
+                  <td className="col-center col-num text-orange-600 dark:text-orange-400">{fmtMoney(salesSummary.deliveryCharges)}</td>
+                  <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.tips)}</td>
+                  <td className="col-center col-num font-bold text-blue-700 dark:text-blue-300">{fmtMoney(salesSummary.cashNetSales)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-[var(--color-text-muted)]">
+            Net sales = gross cash sales − discount − delivery charges − tips.
+          </p>
+        </div>
+      </Panel>
+
+      <Panel title={`Day Closing Report · ${selectedDate}`} icon={ClipboardList}>
+        {(() => {
+          const dc = dayCloseForDate
+          const closed = Boolean(dc)
+          const moneyOrDash = (v) => (closed ? fmtMoney(v) : '—')
+          const textOrDash = (v) => {
+            const s = String(v || '').trim()
+            return closed ? (s || '—') : '—'
+          }
+          return (
+            <div className="space-y-3">
+              <div className="table-scroll overflow-x-auto">
+                <table className="dash-tbl">
+                  <thead>
+                    <tr>
+                      {['Cash handover', 'Handover name', 'Counted cash', 'Expected cash', 'Variance', 'Left at counter', 'Closed by', 'Status', 'Note'].map(h => (
+                        <th key={h} className="col-center">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{moneyOrDash(dc?.handovers)}</td>
+                      <td className="col-center col-wrap">{textOrDash(dc?.handoverTo)}</td>
+                      <td className="col-center col-num">{moneyOrDash(dc?.countedCash)}</td>
+                      <td className="col-center col-num">{moneyOrDash(dc?.expectedCash)}</td>
+                      <td className={`col-center col-num font-semibold ${!closed ? '' : num(dc?.variance) === 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>{moneyOrDash(dc?.variance)}</td>
+                      <td className="col-center col-num text-amber-700 dark:text-amber-400">{moneyOrDash(dc?.leftAtCounter)}</td>
+                      <td className="col-center col-wrap">{textOrDash(dc?.userName)}</td>
+                      <td className={`col-center font-semibold ${closed ? 'text-sky-700 dark:text-sky-300' : 'text-amber-700 dark:text-amber-400'}`}>{closed ? 'Closed' : 'Not closed'}</td>
+                      <td className="col-center col-wrap">{closed ? (String(dc?.note || '').trim() || '—') : '—'}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-[var(--color-text-muted)]">
+                <Link to="/sales/day-close" className="font-semibold text-sky-600 dark:text-sky-400 hover:underline">Open Day Closing</Link>
+                {!closed ? ` · Values appear after day close for ${selectedDate}` : null}
+              </p>
+            </div>
+          )
+        })()}
+      </Panel>
+
       <Panel title={`Current Orders (${currentOrders.length})`} icon={Clock}>
-        <div className="overflow-x-auto">
+        <div className="table-scroll overflow-x-auto">
           <table className="dash-tbl">
             <thead>
               <tr>
@@ -1144,19 +1258,20 @@ export default function Dashboard() {
         </div>
       </Panel>
 
-      <Panel title="Sales" icon={BarChart3}>
+      <Panel title="Day Summary" icon={BarChart3}>
         <div className="space-y-4">
-          <div className="overflow-x-auto">
+          <div className="table-scroll overflow-x-auto">
             <table className="dash-tbl">
               <thead>
                 <tr>
-                  {['Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'].map(h => (
+                  {['Gross sales', 'Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'].map(h => (
                     <th key={h} className="col-center">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 <tr>
+                  <td className="col-center col-num font-bold text-indigo-700 dark:text-indigo-300">{fmtMoney(salesSummary.total)}</td>
                   <td className="col-center col-num">{fmtMoney(salesSummary.openingCash)}</td>
                   <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.cashSales)}</td>
                   <td className="col-center col-num">{fmtMoney(salesSummary.cardSales)}</td>
@@ -1167,7 +1282,7 @@ export default function Dashboard() {
               </tbody>
             </table>
           </div>
-          <div className="overflow-x-auto">
+          <div className="table-scroll overflow-x-auto">
             <table className="dash-tbl">
               <thead>
                 <tr>
@@ -1195,7 +1310,7 @@ export default function Dashboard() {
         </div>
       </Panel>
 
-      <div className="space-y-4">
+      <div className="flex flex-col gap-4 min-w-0">
         <Panel title={`Staff Advances · ${selectedDate}`} icon={HandCoins}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm text-[var(--color-text-muted)]">
@@ -1204,7 +1319,7 @@ export default function Dashboard() {
             </div>
             <Link to="/staff/advances" className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">Open Advances</Link>
           </div>
-          <div className="overflow-x-auto">
+          <div className="table-scroll overflow-x-auto">
             <table className="dash-tbl">
               <thead>
                 <tr>
@@ -1260,7 +1375,7 @@ export default function Dashboard() {
               <span className="mx-1">·</span>{staffPurchaseRows.length} purchase{staffPurchaseRows.length === 1 ? '' : 's'}
             </div>
           </div>
-          <div className="overflow-x-auto">
+          <div className="table-scroll overflow-x-auto">
             <table className="dash-tbl">
               <thead>
                 <tr>
@@ -1298,15 +1413,15 @@ export default function Dashboard() {
         </Panel>
 
         <Panel title={`Expenses · ${selectedDate}`} icon={Receipt}>
-          <div className="mb-3 flex flex-wrap gap-3 text-sm">
+          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm">
             <span>Total <strong>{fmtMoney(expensePanel.total)}</strong></span>
             <span className="text-amber-600">Cash {fmtMoney(expensePanel.cash)}</span>
             <span className="text-blue-600">Bank {fmtMoney(expensePanel.bank)}</span>
             <span className="text-emerald-600">Approved ({expensePanel.approvedCount}) {fmtMoney(expensePanel.approvedTotal)}</span>
             <span className="text-rose-600">Pending ({expensePanel.pendingCount}) {fmtMoney(expensePanel.pendingTotal)}</span>
-            <Link to="/sales/add-expense" className="ml-auto text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">Add Expense</Link>
+            <Link to="/sales/add-expense" className="sm:ml-auto text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">Add Expense</Link>
           </div>
-          <div className="overflow-x-auto">
+          <div className="table-scroll overflow-x-auto">
             <table className="dash-tbl">
               <thead>
                 <tr>
@@ -1346,13 +1461,13 @@ export default function Dashboard() {
         </Panel>
 
         <Panel title={`Pay In / Out · ${selectedDate}`} icon={ArrowLeftRight}>
-          <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm">
             <span className="inline-flex items-center gap-1 text-emerald-600"><ArrowDownCircle className="h-3.5 w-3.5" /> In {fmtMoney(payInOutAnalysis.payIn)}</span>
             <span className="inline-flex items-center gap-1 text-rose-600"><ArrowUpCircle className="h-3.5 w-3.5" /> Out {fmtMoney(payInOutAnalysis.payOut)}</span>
             <span className="inline-flex items-center gap-1 text-indigo-600"><Wallet className="h-3.5 w-3.5" /> Net {fmtMoney(payInOutAnalysis.net)}</span>
-            <Link to="/sales/pay-in-out" className="ml-auto text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">Open Pay In/Out</Link>
+            <Link to="/sales/pay-in-out" className="sm:ml-auto text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">Open Pay In/Out</Link>
           </div>
-          <div className="overflow-x-auto">
+          <div className="table-scroll overflow-x-auto">
             <table className="dash-tbl">
               <thead>
                 <tr>
@@ -1399,9 +1514,9 @@ export default function Dashboard() {
         </Panel>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2 min-w-0">
         <Panel title="Time Analysis" icon={Clock}>
-          <div className="overflow-x-auto mb-4">
+          <div className="table-scroll overflow-x-auto mb-4">
             <table className="dash-tbl">
               <thead>
                 <tr>
@@ -1423,7 +1538,7 @@ export default function Dashboard() {
               </tbody>
             </table>
           </div>
-          <div className="relative h-[260px]">
+          <div className="relative h-[220px] sm:h-[260px] min-w-0">
             {timeBuckets.pieData.length > 0 ? (
               <>
                 <ResponsiveContainer width="100%" height="100%">
@@ -1434,8 +1549,8 @@ export default function Dashboard() {
                       nameKey="name"
                       cx="50%"
                       cy="50%"
-                      innerRadius={60}
-                      outerRadius={80}
+                      innerRadius={50}
+                      outerRadius={72}
                       paddingAngle={5}
                       onClick={(_, i) => setPieIndex(i)}
                     >
@@ -1450,7 +1565,7 @@ export default function Dashboard() {
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none pb-8">
-                  <div className="text-2xl font-bold text-blue-600">{activeSlice ? `${activeSlice.pct}%` : '0%'}</div>
+                  <div className="text-xl sm:text-2xl font-bold text-blue-600">{activeSlice ? `${activeSlice.pct}%` : '0%'}</div>
                   <div className="text-xs text-[var(--color-text-muted)]">{activeSlice?.name || '15 mins'}</div>
                 </div>
               </>
@@ -1461,90 +1576,28 @@ export default function Dashboard() {
         </Panel>
 
         <Panel title="Payment Analysis" icon={Wallet}>
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 dark:border-indigo-800 dark:bg-indigo-950/30">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">Gross sales</div>
-                <div className="text-lg font-bold text-indigo-800 dark:text-indigo-100">{fmtMoney(salesSummary.total)}</div>
-              </div>
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 dark:border-emerald-800 dark:bg-emerald-950/30">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-600 dark:text-emerald-300">Net sales</div>
-                <div className="text-lg font-bold text-emerald-800 dark:text-emerald-100">{fmtMoney(salesSummary.netSales)}</div>
-              </div>
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 dark:border-amber-800 dark:bg-amber-950/30">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">Gross − Net</div>
-                <div className="text-lg font-bold text-amber-800 dark:text-amber-100">{fmtMoney(salesSummary.grossVsNet)}</div>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="dash-tbl">
-                <thead>
-                  <tr>
-                    {['Opening cash', 'Cash sales', 'Card sales', 'Bank sales', 'Foodpanda', 'Staff food'].map(h => (
-                      <th key={h} className="col-center">{h}</th>
-                    ))}
+          <div className="table-scroll overflow-x-auto">
+            <table className="dash-tbl">
+              <thead>
+                <tr>
+                  <th>Payment Type</th>
+                  <th className="col-num">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paymentRows.map(r => (
+                  <tr key={r.type}>
+                    <td className="col-wrap">{r.type}</td>
+                    <td className="col-num font-semibold">{fmtMoney(r.amount)}</td>
                   </tr>
-                </thead>
-                <tbody>
+                ))}
+                {paymentRows.length === 0 && (
                   <tr>
-                    <td className="col-center col-num">{fmtMoney(salesSummary.openingCash)}</td>
-                    <td className="col-center col-num font-semibold text-emerald-700 dark:text-emerald-400">{fmtMoney(salesSummary.cashSales)}</td>
-                    <td className="col-center col-num">{fmtMoney(salesSummary.cardSales)}</td>
-                    <td className="col-center col-num">{fmtMoney(salesSummary.bankSales)}</td>
-                    <td className="col-center col-num">{fmtMoney(salesSummary.foodpandaSales)}</td>
-                    <td className="col-center col-num text-violet-600 dark:text-violet-400">{fmtMoney(salesSummary.staffFood)}</td>
+                    <td colSpan={2} className="col-center py-6 text-[var(--color-text-muted)]">No payment rows</td>
                   </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="dash-tbl">
-                <thead>
-                  <tr>
-                    {['Staff advances', 'Delivery', 'Tips', 'Pay In', 'Pay Out', 'Expense cash', 'Net sales'].map(h => (
-                      <th key={h} className="col-center">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td className="col-center col-num text-fuchsia-600 dark:text-fuchsia-400">{fmtMoney(salesSummary.staffAdvances)}</td>
-                    <td className="col-center col-num text-orange-600 dark:text-orange-400">{fmtMoney(salesSummary.deliveryCharges)}</td>
-                    <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.tips)}</td>
-                    <td className="col-center col-num text-emerald-600 dark:text-emerald-400">{fmtMoney(salesSummary.payIn)}</td>
-                    <td className="col-center col-num text-rose-600 dark:text-rose-400">{fmtMoney(salesSummary.payOut)}</td>
-                    <td className="col-center col-num text-amber-600 dark:text-amber-400">{fmtMoney(salesSummary.cashExpenses)}</td>
-                    <td className="col-center col-num font-bold text-blue-700 dark:text-blue-300">{fmtMoney(salesSummary.netSales)}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="dash-tbl">
-                <thead>
-                  <tr>
-                    <th>Payment Type</th>
-                    <th className="col-num">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {paymentRows.map(r => (
-                    <tr key={r.type}>
-                      <td className="col-wrap">{r.type}</td>
-                      <td className="col-num font-semibold">{fmtMoney(r.amount)}</td>
-                    </tr>
-                  ))}
-                  {paymentRows.length === 0 && (
-                    <tr>
-                      <td colSpan={2} className="col-center py-6 text-[var(--color-text-muted)]">No payment rows</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                )}
+              </tbody>
+            </table>
           </div>
         </Panel>
       </div>
@@ -1577,7 +1630,7 @@ export default function Dashboard() {
                 Daily Attendance — {selectedDate} ({hrAttendanceTable.rows.length})
               </h3>
             </div>
-            <div className="overflow-x-auto">
+            <div className="table-scroll overflow-x-auto">
               <table className="dash-tbl">
                 <thead>
                   <tr>

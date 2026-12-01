@@ -11,7 +11,7 @@ export const getAPIBase = () => {
   return 'http://localhost:5000'
 }
 
-export function fmt(n){ return Number(n||0).toLocaleString(undefined,{minimumFractionDigits:0, maximumFractionDigits:2}) }
+export { fmtNum as fmt, fmtMoney } from '@shared/utils/numberFormat.js'
 export function escapeHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
 
 function nudgeAppShellLayout() {
