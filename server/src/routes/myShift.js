@@ -349,11 +349,11 @@ router.get('/', async (req, res, next) => {
     const deliveryTotal = deliveryFromSales > 0 ? deliveryFromSales : deliveryPayOutTotal
     const supplierPayTotal = (warehousePayments || []).reduce((s, p) => s + money(p.amount), 0)
     const openingCash = money(myOpening?.openingCash)
-    // Cash sales may include cash tips; cash tips + delivery + staff food leave the drawer
+    // Cash sales may include cash tips; cash tips + delivery leave the drawer. Staff food is separate.
     const expectedDrawer =
-      openingCash + salesCash + payIn - payOut - expenseCashTotal - cashTipsOnly - deliveryTotal - salesStaff
+      openingCash + salesCash + payIn - payOut - expenseCashTotal - cashTipsOnly - deliveryTotal
     const cashCollected = openingCash + salesCash + payIn
-    const cashUtilized = cashTipsOnly + deliveryTotal + expenseCashTotal + payOut + salesStaff
+    const cashUtilized = cashTipsOnly + deliveryTotal + expenseCashTotal + payOut
     const cashRemaining = expectedDrawer
 
     const customerText = (c) => {

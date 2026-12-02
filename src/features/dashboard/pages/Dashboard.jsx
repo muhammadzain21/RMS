@@ -340,10 +340,10 @@ export default function Dashboard() {
     // Staff food is tracked separately and is not subtracted from net sales
     const netSales = total - payOut - cashExpenses - deliveryCharges - tips - staffAdvances
     const grossVsNet = total - netSales
-    // Closing cash = opening + cash sales − cash tips − delivery − staff food − advance − expense − pay out + pay in
-    // (cash sales includes cash tips collected; only cash tips leave the drawer — not bank/card tips)
+    // Closing cash = opening + cash sales − cash tips − delivery − advance − expense − pay out + pay in
+    // Staff food is separate and not subtracted. Cash tips only (not bank/card tips).
     // Discount is already reflected in tender amounts, so it is not subtracted again.
-    const closingCash = openingCash + cashSales - cashTips - deliveryCharges - staffFood - staffAdvances - cashExpenses - payOut + payIn
+    const closingCash = openingCash + cashSales - cashTips - deliveryCharges - staffAdvances - cashExpenses - payOut + payIn
     // Gross sales: net = (gross items − discount) + delivery + tips  (same idea as Sales History net amount)
     const grossNetSales = grossSale - discount + deliveryCharges + tips
     const billSize = transactions ? total / transactions : 0
@@ -1206,7 +1206,7 @@ export default function Dashboard() {
             </table>
           </div>
           <p className="text-xs text-[var(--color-text-muted)]">
-            Cash sales includes split cash legs. Closing cash = opening + cash sales − cash tips − delivery − staff food − advance − cash expense − pay out + pay in.
+            Cash sales includes split cash legs. Closing cash = opening + cash sales − cash tips − delivery − advance − cash expense − pay out + pay in (staff food separate).
           </p>
         </div>
       </Panel>
