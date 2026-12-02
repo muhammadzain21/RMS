@@ -825,7 +825,7 @@ export default function Dashboard() {
           { label: 'Total orders', amount: String(p.totalOrders) },
           { label: 'Completed', amount: String(p.completedCount) },
           { label: 'Pending', amount: String(p.pendingCount) },
-          { label: 'Sale total', amount: `PKR ${fmt(p.saleTotal)}` },
+          { label: 'Gross sale', amount: `PKR ${fmt(p.saleTotal)}` },
           { label: 'Water meter', amount: String(p.waterMeter) },
           { label: 'Electricity meter', amount: String(p.electricityMeter) },
           { label: 'New customers', amount: String(p.customers.newCount) },
@@ -976,7 +976,7 @@ export default function Dashboard() {
         ['KPI', 'Total Orders', p.totalOrders].map(v => `"${v}"`).join(','),
         ['KPI', 'Completed', p.completedCount].map(v => `"${v}"`).join(','),
         ['KPI', 'Pending', p.pendingCount].map(v => `"${v}"`).join(','),
-        ['KPI', 'Sale Total', p.saleTotal].map(v => `"${v}"`).join(','),
+        ['KPI', 'Gross sale', p.saleTotal].map(v => `"${v}"`).join(','),
         ['KPI', 'Water Meter', p.waterMeter].map(v => `"${v}"`).join(','),
         ['KPI', 'Electricity Meter', p.electricityMeter].map(v => `"${v}"`).join(','),
         ['KPI', 'New Customers', p.customers.newCount].map(v => `"${v}"`).join(','),
@@ -1048,7 +1048,7 @@ export default function Dashboard() {
     { title: 'Total Orders', value: String(totalOrders), icon: ShoppingCart, iconColor: 'bg-blue-500' },
     { title: 'Completed', value: String(completedCount), icon: CheckCircle2, iconColor: 'bg-emerald-500' },
     { title: 'Pending', value: String(pendingCount), icon: Clock, iconColor: 'bg-amber-500' },
-    { title: 'Sale Total', value: `PKR ${fmt(salesSummary.grossSale)}`, icon: Wallet, iconColor: 'bg-indigo-500' },
+    { title: 'Gross sale', value: `PKR ${fmt(salesSummary.grossSale)}`, icon: Wallet, iconColor: 'bg-indigo-500' },
   ]
 
   const heroBtn =
