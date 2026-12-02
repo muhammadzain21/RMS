@@ -293,10 +293,10 @@ router.get('/', async (req, res, next) => {
     const {
       saleTenderAmt: tenderAmt,
       saleTenderBillAmt: tenderBillAmt,
-      saleTenderTipAmt: tenderTipAmt,
       hasSaleTender: hasTender,
       isFoodpandaSale: isFoodpanda,
       formatSalePaymentMode,
+      sumSalesByTender,
     } = await import('../utils/saleTenders.js')
 
     // Include Foodpanda order type when paid in cash/card/bank — only Foodpanda tender is FP sales
@@ -307,17 +307,14 @@ router.get('/', async (req, res, next) => {
     const staffSalesRows = (sales || []).filter(x => hasTender(x, ['staff', 'complimentary', 'personal']))
 
     const salesTotal = (sales || []).reduce((s, x) => s + saleAmt(x), 0)
-    // Split bills: sum only the matching tender leg (cash includes cash-tip collection)
-    const salesCash = (sales || []).reduce((s, x) => s + tenderAmt(x, 'cash'), 0)
-    const salesCard = (sales || []).reduce((s, x) => s + tenderBillAmt(x, 'card'), 0)
-    const salesBank = (sales || []).reduce((s, x) => s + tenderBillAmt(x, ['bank', 'online']), 0)
-    const salesFoodpanda = (sales || []).reduce((s, x) => {
-      const fp = tenderBillAmt(x, 'foodpanda')
-      if (fp > 0) return s + fp
-      return isFoodpanda(x) ? s + saleAmt(x) : s
-    }, 0)
-    const salesStaff = (sales || []).reduce((s, x) => s + tenderBillAmt(x, ['staff', 'complimentary', 'personal']), 0)
-    const cashTipsOnly = (sales || []).reduce((s, x) => s + tenderTipAmt(x, 'cash'), 0)
+    // Same formula as Dashboard / Day Close
+    const byTender = sumSalesByTender(sales || [])
+    const salesCash = byTender.cash
+    const salesCard = byTender.card
+    const salesBank = byTender.bank
+    const salesFoodpanda = byTender.foodpanda
+    const salesStaff = byTender.staff
+    const cashTipsOnly = byTender.cashTips
 
     const payInRows = (payMoves || []).filter(p => String(p.type).toUpperCase() === 'IN')
     const payOutRows = (payMoves || []).filter(p => String(p.type).toUpperCase() === 'OUT')

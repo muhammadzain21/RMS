@@ -13,12 +13,7 @@ import SlipDialog from '@shared/components/SlipDialog.jsx'
 import { useConfirm } from '@shared/components/useConfirm.jsx'
 import { wrapReportDoc, reportSummary, reportSec, reportTable, previewHtmlReport, downloadHtmlReport } from '@shared/utils/reportDoc.js'
 import { queuePushDocs, requestSync } from '@/sync/SyncEngine.js'
-import {
-  saleTenderAmt,
-  saleTenderBillAmt,
-  saleTenderTipAmt,
-  isFoodpandaSale,
-} from '@shared/utils/saleTenders.js'
+import { sumSalesByTender } from '@shared/utils/saleTenders.js'
 
 function money(n) {
   return Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })
@@ -139,36 +134,15 @@ export default function DayClose() {
  }, [state.dayCloses, date])
 
  const salesForDate = useMemo(() => (state.sales||[]).filter(s => s.date === date), [state.sales, date])
- const saleTotal = (sale) => Number(sale?.total ?? sale?.totalAmount ?? 0)
- // Split bills allocate each tender leg. Cash includes every cash leg (even Foodpanda order type paid cash).
- // Foodpanda sales = Foodpanda tender only — not cash-paid FP orders.
- const cashSales = useMemo(
-  () => salesForDate.reduce((a, s) => a + saleTenderAmt(s, 'cash'), 0),
-  [salesForDate],
- )
- const bankSales = useMemo(
-  () => salesForDate.reduce((a, s) => a + saleTenderBillAmt(s, ['bank', 'online']), 0),
-  [salesForDate],
- )
- const cardSales = useMemo(
-  () => salesForDate.reduce((a, s) => a + saleTenderBillAmt(s, 'card'), 0),
-  [salesForDate],
- )
- const foodpandaSales = useMemo(
-  () => salesForDate.reduce((a, s) => {
-   const fp = saleTenderBillAmt(s, 'foodpanda')
-   if (fp > 0) return a + fp
-   return isFoodpandaSale(s) ? a + saleTotal(s) : a
-  }, 0),
-  [salesForDate],
- )
- const cashTipsTotal = useMemo(
-  () => salesForDate.reduce((a, s) => a + saleTenderTipAmt(s, 'cash'), 0),
-  [salesForDate],
- )
-
- const complimentarySales = useMemo(() => salesForDate.reduce((a, s) => a + saleTenderBillAmt(s, 'complimentary'), 0), [salesForDate])
- const staffSales = useMemo(() => salesForDate.reduce((a, s) => a + saleTenderBillAmt(s, 'staff'), 0), [salesForDate])
+ // Same tender buckets as My Day / Dashboard (collected amounts; tips stay on tender)
+ const tenderTotals = useMemo(() => sumSalesByTender(salesForDate), [salesForDate])
+ const cashSales = tenderTotals.cash
+ const bankSales = tenderTotals.bank
+ const cardSales = tenderTotals.card
+ const foodpandaSales = tenderTotals.foodpanda
+ const cashTipsTotal = tenderTotals.cashTips
+ const staffSales = tenderTotals.staff
+ const complimentarySales = 0 // included in staffSales via sumSalesByTender
  const returns = useMemo(() => (state.returns||[]).filter(r => r.date === date).reduce((a,b)=>a+Number(b.refund||0),0), [state.returns, date])
 
  const payIns = useMemo(() => (state.payInOuts||[]).filter(p => p.date === date && p.type === 'IN').reduce((a,b)=>a+Number(b.amount||0),0), [state.payInOuts, date])

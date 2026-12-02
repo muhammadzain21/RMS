@@ -107,6 +107,31 @@ export function hasSaleTender(sale, methods) {
   return saleTenderAmt(sale, methods) > 0
 }
 
+/** Canonical tender buckets — keep in sync with src/shared/utils/saleTenders.js */
+export function sumSalesByTender(sales) {
+  const list = Array.isArray(sales) ? sales : []
+  let cash = 0
+  let card = 0
+  let bank = 0
+  let foodpanda = 0
+  let staff = 0
+  let cashTips = 0
+  for (const s of list) {
+    cash += saleTenderAmt(s, 'cash')
+    card += saleTenderAmt(s, 'card')
+    bank += saleTenderAmt(s, ['bank', 'online'])
+    staff += saleTenderBillAmt(s, ['staff', 'complimentary', 'personal'])
+    cashTips += saleTenderTipAmt(s, 'cash')
+    const fp = saleTenderAmt(s, 'foodpanda')
+    if (fp > 0) foodpanda += fp
+    else if (isFoodpandaSale(s)) {
+      const bill = Number(s?.total ?? s?.totalAmount ?? 0)
+      foodpanda += Number.isFinite(bill) && bill > 0 ? bill : 0
+    }
+  }
+  return { cash, card, bank, foodpanda, staff, cashTips }
+}
+
 export function formatSalePaymentMode(sale) {
   const pays = getSalePayments(sale)
   if (pays.length > 1 || normalizeTenderMethod(sale?.paymentMethod) === 'split') {

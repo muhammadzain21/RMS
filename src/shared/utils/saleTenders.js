@@ -118,6 +118,35 @@ export function hasSaleTender(sale, methods) {
   return saleTenderAmt(sale, methods) > 0
 }
 
+/**
+ * Canonical tender buckets (same on My Day, Dashboard, Day Close).
+ * Cash/card/bank/foodpanda use collected tender amounts (tip stays on that leg).
+ * Staff = staff + complimentary + personal bill tenders.
+ */
+export function sumSalesByTender(sales) {
+  const list = Array.isArray(sales) ? sales : []
+  let cash = 0
+  let card = 0
+  let bank = 0
+  let foodpanda = 0
+  let staff = 0
+  let cashTips = 0
+  for (const s of list) {
+    cash += saleTenderAmt(s, 'cash')
+    card += saleTenderAmt(s, 'card')
+    bank += saleTenderAmt(s, ['bank', 'online'])
+    staff += saleTenderBillAmt(s, ['staff', 'complimentary', 'personal'])
+    cashTips += saleTenderTipAmt(s, 'cash')
+    const fp = saleTenderAmt(s, 'foodpanda')
+    if (fp > 0) foodpanda += fp
+    else if (isFoodpandaSale(s)) {
+      const bill = Number(s?.total ?? s?.totalAmount ?? 0)
+      foodpanda += Number.isFinite(bill) && bill > 0 ? bill : 0
+    }
+  }
+  return { cash, card, bank, foodpanda, staff, cashTips }
+}
+
 /** Display label matching Sales History (SPLIT legs, BANK channel, CARD last4, etc.). */
 export function formatSalePaymentMode(sale) {
   const pays = getSalePayments(sale)

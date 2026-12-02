@@ -35,12 +35,7 @@ import { createLineTotal } from '@features/sales/utils/cartUtils.js'
 import { formatTime12, recordDateTime } from '@shared/utils/dateUtils.js'
 import { wrapReportDoc, reportSummary, reportSec, reportTable, previewHtmlReport, downloadHtmlReport } from '@shared/utils/reportDoc.js'
 import { fmtNum as fmt, fmtMoney } from '@shared/utils/numberFormat.js'
-import {
-  saleTenderAmt,
-  saleTenderBillAmt,
-  saleTenderTipAmt,
-  isFoodpandaSale,
-} from '@shared/utils/saleTenders.js'
+import { sumSalesByTender } from '@shared/utils/saleTenders.js'
 
 const PIE_COLORS = ['#3b82f6', '#6366f1', '#0ea5e9', '#10b981', '#f59e0b']
 
@@ -265,7 +260,6 @@ export default function Dashboard() {
     let bankSales = 0
     let foodpandaSales = 0
     let staffFood = 0
-    let cashTips = 0
     daySales.forEach(s => {
       const delivery = Math.max(0, num(s.deliveryAmt || s.deliveryCharges))
       const tip = Math.max(0, num(s.tipAmount))
@@ -278,16 +272,15 @@ export default function Dashboard() {
       discount += disc
       // Gross sale = item prices before any discount
       grossSale += itemsAfterDisc + disc
-      // Always allocate by tender. Foodpanda order type paid in cash counts as cash sales.
-      cashSales += saleTenderAmt(s, 'cash')
-      cardSales += saleTenderBillAmt(s, 'card')
-      bankSales += saleTenderBillAmt(s, ['bank', 'online'])
-      staffFood += saleTenderBillAmt(s, ['staff', 'complimentary'])
-      cashTips += saleTenderTipAmt(s, 'cash')
-      const fpTender = saleTenderBillAmt(s, 'foodpanda')
-      if (fpTender > 0) foodpandaSales += fpTender
-      else if (isFoodpandaSale(s)) foodpandaSales += billTotal
     })
+    // Same tender buckets as My Day / Day Close (collected amounts, tips stay on tender)
+    const byTender = sumSalesByTender(daySales)
+    cashSales = byTender.cash
+    cardSales = byTender.card
+    bankSales = byTender.bank
+    foodpandaSales = byTender.foodpanda
+    staffFood = byTender.staff
+    const cashTips = byTender.cashTips
     // Selected-date expenses only
     const dayExp = Array.isArray(dayExpenses)
       ? dayExpenses.filter(e => String(e.date) === String(selectedDate))
@@ -497,23 +490,14 @@ export default function Dashboard() {
   }, [payInOutRows])
 
   const paymentRows = useMemo(() => {
-    const buckets = { bank: 0, cash: 0, card: 0, foodpanda: 0, staff: 0 }
-    daySales.forEach(s => {
-      // Tender legs only — Foodpanda order paid cash goes into Cash, not Foodpanda
-      buckets.cash += saleTenderBillAmt(s, 'cash')
-      buckets.card += saleTenderBillAmt(s, 'card')
-      buckets.bank += saleTenderBillAmt(s, ['bank', 'online'])
-      buckets.staff += saleTenderBillAmt(s, ['staff', 'complimentary'])
-      const fp = saleTenderBillAmt(s, 'foodpanda')
-      if (fp > 0) buckets.foodpanda += fp
-      else if (isFoodpandaSale(s)) buckets.foodpanda += num(s.total)
-    })
+    // Same formula as My Day / Sales Summary / Day Close
+    const t = sumSalesByTender(daySales)
     return [
-      { type: 'Cash', amount: buckets.cash },
-      { type: 'Card', amount: buckets.card },
-      { type: 'Bank', amount: buckets.bank },
-      { type: 'Foodpanda', amount: buckets.foodpanda },
-      { type: 'Staff Food', amount: buckets.staff },
+      { type: 'Cash', amount: t.cash },
+      { type: 'Card', amount: t.card },
+      { type: 'Bank', amount: t.bank },
+      { type: 'Foodpanda', amount: t.foodpanda },
+      { type: 'Staff Food', amount: t.staff },
     ]
   }, [daySales])
 
